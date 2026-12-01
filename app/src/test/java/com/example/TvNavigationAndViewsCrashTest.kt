@@ -482,13 +482,17 @@ class TvNavigationAndViewsCrashTest {
         }
         composeRule.waitForIdle()
 
-        // Verifica che appena aperta in TV Mode la scheda dia spazio a locandina, breve testo e bottoni rapidi
+        // Verifica che appena aperta in TV Mode la scheda dia spazio a backdrop orizzontale, breve testo e bottoni rapidi
         assertTrue(
             composeRule.onAllNodesWithTag("detail_tv_hero_stage", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         )
         assertTrue(
-            composeRule.onAllNodesWithTag("detail_tv_poster", useUnmergedTree = true)
+            composeRule.onAllNodesWithTag("detail_hero_backdrop_image", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            composeRule.onAllNodesWithTag("detail_hero_info_panel", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         )
         assertTrue(
@@ -610,11 +614,13 @@ class TvNavigationAndViewsCrashTest {
                 .fetchSemanticsNodes().isNotEmpty()
         )
 
-        // 3. Apri la scheda di dettaglio del film e verifica che sia centrata e NON si muova spostandosi tra le icone pulsanti
+        // 3. Apri la scheda di dettaglio del film e verifica Hero orizzontale full-bleed e zero spostamenti tra le icone pulsanti
         composeRule.onNodeWithTag("poster_card_movie_200", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithTag("detail_tv_poster", useUnmergedTree = true)
+            composeRule.onAllNodesWithTag("detail_hero_backdrop_image", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("detail_hero_info_panel", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithTag("detail_watch_trailer_button", useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
         }
@@ -622,16 +628,21 @@ class TvNavigationAndViewsCrashTest {
 
         val initialHeroBounds = composeRule.onNodeWithTag("detail_tv_hero_stage", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val initialPosterBounds = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val initialBackdropBounds = composeRule.onNodeWithTag("detail_hero_backdrop_image", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val initialInfoPanelBounds = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
 
-        // Verifica che lo stage non sia traslato verso l'alto (top == 0f) e che la locandina sia centrata verticalmente
+        // Verifica che lo stage non sia traslato verso l'alto (top == 0f), backdrop a tutta larghezza e blocco info nella fascia inferiore
         assertTrue("Hero stage top should be 0f, was ${initialHeroBounds.top}", kotlin.math.abs(initialHeroBounds.top) < 1f)
-        val stageCenterY = (initialHeroBounds.top + initialHeroBounds.bottom) / 2f
-        val posterCenterY = (initialPosterBounds.top + initialPosterBounds.bottom) / 2f
         assertTrue(
-            "Poster should be vertically centered (stageCenterY=$stageCenterY, posterCenterY=$posterCenterY)",
-            kotlin.math.abs(stageCenterY - posterCenterY) < 25f
+            "Hero horizontal backdrop should fill stage width (${initialBackdropBounds.width} vs ${initialHeroBounds.width})",
+            initialBackdropBounds.width >= initialHeroBounds.width - 1f
+        )
+        assertTrue(
+            "Hero info panel should sit in lower area of hero stage (infoBottom=${initialInfoPanelBounds.bottom}, stageBottom=${initialHeroBounds.bottom})",
+            initialInfoPanelBounds.bottom <= initialHeroBounds.bottom + 1f &&
+                initialInfoPanelBounds.bottom > (initialHeroBounds.top + initialHeroBounds.bottom) / 2f
         )
 
         // Spostati tra tutte le icone pulsanti con D-Pad Destra e Sinistra: la scheda non deve muoversi di 1 pixel
@@ -639,33 +650,33 @@ class TvNavigationAndViewsCrashTest {
             .performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.waitForIdle()
 
-        val afterRight1PosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val afterRight1InfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
         assertTrue(
-            "Detail view must not move when navigating to Trailer button (initial=${initialPosterBounds.top}, after=$afterRight1PosterTop)",
-            kotlin.math.abs(initialPosterBounds.top - afterRight1PosterTop) < 1f
+            "Detail view must not move when navigating to Trailer button (initial=${initialInfoPanelBounds.top}, after=$afterRight1InfoTop)",
+            kotlin.math.abs(initialInfoPanelBounds.top - afterRight1InfoTop) < 1f
         )
 
         composeRule.onNodeWithTag("detail_watch_trailer_button", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.waitForIdle()
 
-        val afterRight2PosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val afterRight2InfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
         assertTrue(
-            "Detail view must not move when navigating to Watchlist button (initial=${initialPosterBounds.top}, after=$afterRight2PosterTop)",
-            kotlin.math.abs(initialPosterBounds.top - afterRight2PosterTop) < 1f
+            "Detail view must not move when navigating to Watchlist button (initial=${initialInfoPanelBounds.top}, after=$afterRight2InfoTop)",
+            kotlin.math.abs(initialInfoPanelBounds.top - afterRight2InfoTop) < 1f
         )
 
         composeRule.onNodeWithTag("detail_watchlist_button", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.waitForIdle()
 
-        val afterLeftPosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val afterLeftInfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
         assertTrue(
-            "Detail view must not move when navigating Left back to Trailer button (initial=${initialPosterBounds.top}, after=$afterLeftPosterTop)",
-            kotlin.math.abs(initialPosterBounds.top - afterLeftPosterTop) < 1f
+            "Detail view must not move when navigating Left back to Trailer button (initial=${initialInfoPanelBounds.top}, after=$afterLeftInfoTop)",
+            kotlin.math.abs(initialInfoPanelBounds.top - afterLeftInfoTop) < 1f
         )
 
         // 4. La vecchia striscia orizzontale trailer NON deve esistere, mentre il bottone Trailer sull'Hero resta attivo
@@ -771,25 +782,25 @@ class TvNavigationAndViewsCrashTest {
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag("detail_tv_hero_stage", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithTag("detail_tv_poster", useUnmergedTree = true)
+                composeRule.onAllNodesWithTag("detail_hero_info_panel", useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
 
-        // 3. Verifica che la scheda dettaglio su Tablet usi esattamente detail_tv_hero_stage centrato
+        // 3. Verifica che la scheda dettaglio su Tablet usi esattamente detail_tv_hero_stage stile Netflix
         // e rimanga immobile muovendosi tra i bottoni
-        val initialPosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val initialInfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
 
         composeRule.onNodeWithTag("detail_play_button", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.waitForIdle()
 
-        val afterRightPosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val afterRightInfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
         assertTrue(
-            "Tablet landscape detail view must not shift when moving across buttons (initial=$initialPosterTop, after=$afterRightPosterTop)",
-            kotlin.math.abs(initialPosterTop - afterRightPosterTop) < 1f
+            "Tablet landscape detail view must not shift when moving across buttons (initial=$initialInfoTop, after=$afterRightInfoTop)",
+            kotlin.math.abs(initialInfoTop - afterRightInfoTop) < 1f
         )
     }
 
@@ -1134,7 +1145,7 @@ class TvNavigationAndViewsCrashTest {
 
         val initialHeroTop = composeRule.onNodeWithTag("detail_tv_hero_stage", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
-        val initialPosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val initialInfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
 
         // Sposta il focus su Trailer (D-Pad Right)
@@ -1144,15 +1155,15 @@ class TvNavigationAndViewsCrashTest {
 
         val afterTrailerHeroTop = composeRule.onNodeWithTag("detail_tv_hero_stage", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
-        val afterTrailerPosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val afterTrailerInfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
         assertTrue(
             "Fire TV Stick hero stage must not move when focusing Trailer (initial=$initialHeroTop, after=$afterTrailerHeroTop)",
             kotlin.math.abs(afterTrailerHeroTop - initialHeroTop) < 0.5f
         )
         assertTrue(
-            "Fire TV Stick poster must not move when focusing Trailer (initial=$initialPosterTop, after=$afterTrailerPosterTop)",
-            kotlin.math.abs(afterTrailerPosterTop - initialPosterTop) < 0.5f
+            "Fire TV Stick hero info panel must not move when focusing Trailer (initial=$initialInfoTop, after=$afterTrailerInfoTop)",
+            kotlin.math.abs(afterTrailerInfoTop - initialInfoTop) < 0.5f
         )
 
         // Sposta il focus su La mia lista (D-Pad Right)
@@ -1162,15 +1173,15 @@ class TvNavigationAndViewsCrashTest {
 
         val afterWatchlistHeroTop = composeRule.onNodeWithTag("detail_tv_hero_stage", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
-        val afterWatchlistPosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val afterWatchlistInfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
         assertTrue(
             "Fire TV Stick hero stage must not move when focusing Watchlist (initial=$initialHeroTop, after=$afterWatchlistHeroTop)",
             kotlin.math.abs(afterWatchlistHeroTop - initialHeroTop) < 0.5f
         )
         assertTrue(
-            "Fire TV Stick poster must not move when focusing Watchlist (initial=$initialPosterTop, after=$afterWatchlistPosterTop)",
-            kotlin.math.abs(afterWatchlistPosterTop - initialPosterTop) < 0.5f
+            "Fire TV Stick hero info panel must not move when focusing Watchlist (initial=$initialInfoTop, after=$afterWatchlistInfoTop)",
+            kotlin.math.abs(afterWatchlistInfoTop - initialInfoTop) < 0.5f
         )
 
         // Torna indietro su Trailer e poi su Play (D-Pad Left x2)
@@ -1183,15 +1194,15 @@ class TvNavigationAndViewsCrashTest {
 
         val afterReturnPlayHeroTop = composeRule.onNodeWithTag("detail_tv_hero_stage", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
-        val afterReturnPlayPosterTop = composeRule.onNodeWithTag("detail_tv_poster", useUnmergedTree = true)
+        val afterReturnPlayInfoTop = composeRule.onNodeWithTag("detail_hero_info_panel", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
         assertTrue(
             "Fire TV Stick hero stage must not move when returning to Play (initial=$initialHeroTop, after=$afterReturnPlayHeroTop)",
             kotlin.math.abs(afterReturnPlayHeroTop - initialHeroTop) < 0.5f
         )
         assertTrue(
-            "Fire TV Stick poster must not move when returning to Play (initial=$initialPosterTop, after=$afterReturnPlayPosterTop)",
-            kotlin.math.abs(afterReturnPlayPosterTop - initialPosterTop) < 0.5f
+            "Fire TV Stick hero info panel must not move when returning to Play (initial=$initialInfoTop, after=$afterReturnPlayInfoTop)",
+            kotlin.math.abs(afterReturnPlayInfoTop - initialInfoTop) < 0.5f
         )
     }
 

@@ -8,10 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,13 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -124,9 +120,7 @@ import com.example.ui.theme.NetflixWhite
 
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -183,9 +177,7 @@ fun MediaDetailScreen(
             .testTag("media_detail_screen")
     ) {
         val isTvDevice = baseIsTvDevice || maxWidth >= 600.dp || maxWidth > maxHeight
-        // Su TV Mode e Tablet Orizzontale il palco Hero occupa esattamente il 100% dell'altezza reale del viewport,
-        // così non eccede mai l'altezza di LazyColumn e non innesca micro-scroll BringIntoView
-        // quando ci si sposta tra le icone pulsanti.
+        val viewportWidth = maxWidth
         val tvHeroStageHeight = maxHeight
         val density = LocalDensity.current
         val tvHeroStageHeightPx = remember(tvHeroStageHeight, density) {
@@ -248,6 +240,7 @@ fun MediaDetailScreen(
             val sagaListState = rememberLazyListState()
             val coroutineScope = rememberCoroutineScope()
             val detailPlayFocusRequester = remember(currentItem.uniqueKey) { FocusRequester() }
+            val detailEpisodesFocusRequester = remember(currentItem.uniqueKey) { FocusRequester() }
             val detailTrailerFocusRequester = remember(currentItem.uniqueKey) { FocusRequester() }
             val detailWatchlistFocusRequester = remember(currentItem.uniqueKey) { FocusRequester() }
             val detailRestartFocusRequester = remember(currentItem.uniqueKey) { FocusRequester() }
@@ -276,7 +269,7 @@ fun MediaDetailScreen(
             val firstSimilarFocus = remember(currentItem.uniqueKey) { FocusRequester() }
 
             // Indici deterministici delle sezioni nel LazyColumn per scroll + focus a singola pressione D-Pad
-            val heroItemCount = if (isTvDevice) 1 else 2
+            val heroItemCount = 1
             val hasSeasons = currentItem.isSeries && !details?.seasons.isNullOrEmpty()
             var nextLazySectionIndex = heroItemCount
             val castItemIndex: Int? = if (castList.isNotEmpty()) nextLazySectionIndex++ else null
@@ -306,6 +299,7 @@ fun MediaDetailScreen(
                     var userMovedFocus: Boolean = false
                     var heroStageLockActive: Boolean = true
                     var wasTrailerOpen: Boolean = false
+                    var lastHeroActionRequester: FocusRequester = detailPlayFocusRequester
                     var activeNavJob: Job? = null
                 }
             }
@@ -538,12 +532,14 @@ fun MediaDetailScreen(
                 focusTracker.activeNavJob?.cancel()
                 focusTracker.userMovedFocus = true
                 focusTracker.heroStageLockActive = true
+                val restoreRequester = focusTracker.lastHeroActionRequester.takeIfAttached()
+                    ?: detailPlayFocusRequester
                 if (isTvDevice) {
                     focusTracker.activeNavJob = coroutineScope.launch {
                         runCatching { listState.scrollToItem(0, 0) }
                         for (attempt in 1..6) {
                             androidx.compose.runtime.withFrameNanos { }
-                            if (detailPlayFocusRequester.safeRequestFocus()) break
+                            if (restoreRequester.safeRequestFocus()) break
                         }
                         androidx.compose.runtime.withFrameNanos { }
                         if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
@@ -556,7 +552,7 @@ fun MediaDetailScreen(
                         runCatching { listState.scrollToItem(0, 0) }
                         for (attempt in 1..4) {
                             androidx.compose.runtime.withFrameNanos { }
-                            if (detailPlayFocusRequester.safeRequestFocus()) break
+                            if (restoreRequester.safeRequestFocus()) break
                         }
                     }
                     true
@@ -691,6 +687,7 @@ fun MediaDetailScreen(
                     if (target == null) {
                         true
                     } else {
+                        focusTracker.lastHeroActionRequester = detailPlayFocusRequester
                         navigateToDetailSection(target.first, target.second, true)
                     }
                 } else {
@@ -698,22 +695,24 @@ fun MediaDetailScreen(
                 }
             }
 
-            val topReturnTarget = if (detailStackDepth > 1) detailBackFocusRequester else detailCloseFocusRequester
-            val hasResumeProgress = savedProgress != null && savedProgress.startSeconds > 0L
-            val playActionDesc = if (hasResumeProgress) {
-                val epPrefix = if (savedProgress?.seasonNumber != null && savedProgress.episodeNumber != null) {
-                    "S${savedProgress.seasonNumber}:E${savedProgress.episodeNumber} "
-                } else ""
-                "Riprendi ${epPrefix}da ${savedProgress?.startMinutes} min"
-            } else if (currentItem.isSeries) {
-                "Riproduci S1:E1"
-            } else {
-                "Riproduci Ora"
+            val handleOpenEpisodesFromHero: () -> Unit = {
+                val targetIndex = when {
+                    hasSeasons && seasonsItemIndex != null -> seasonsItemIndex
+                    episodesStartIndex != null -> episodesStartIndex
+                    else -> null
+                }
+                val targetRequester = when {
+                    hasSeasons && seasonsItemIndex != null -> firstSeasonFocus
+                    episodesStartIndex != null -> firstEpisodeFocus
+                    else -> null
+                }
+                if (targetIndex != null && targetRequester != null) {
+                    focusTracker.lastHeroActionRequester = detailEpisodesFocusRequester
+                    navigateToDetailSection(targetIndex, targetRequester, true)
+                }
             }
 
-            val watchlistBg = if (isInWatchlist) NetflixMatchGreen.copy(alpha = 0.22f) else NetflixCardSurface
-            val watchlistBorder = if (isInWatchlist) NetflixMatchGreen else NetflixElevatedSurface
-            val watchlistTint = if (isInWatchlist) NetflixMatchGreen else NetflixWhite
+            val topReturnTarget = if (detailStackDepth > 1) detailBackFocusRequester else detailCloseFocusRequester
 
             DpadFocusScopeProvider(
                 scope = DpadFocusScope.DETAIL_SHEET,
@@ -721,6 +720,7 @@ fun MediaDetailScreen(
                     if (isCurrentActive && isInteractive && !isTrailerOpen && contextMenuEpisode == null) {
                         when {
                             detailPlayFocusRequester.safeRequestFocus() -> "detail_play_button"
+                            detailEpisodesFocusRequester.safeRequestFocus() -> "detail_episodes_button"
                             detailTrailerFocusRequester.safeRequestFocus() -> "detail_watch_trailer_button"
                             detailCloseFocusRequester.safeRequestFocus() -> "detail_close_button"
                             else -> null
@@ -773,686 +773,95 @@ fun MediaDetailScreen(
                 ) {
                     if (isTvDevice) {
                         // =========================================================================
-                        // TV MODE (Android TV, Google TV, Fire TV Stick):
-                        // Appena apri mostra perfettamente centrati al centro dello schermo
-                        // Locandina 2:3, Breve Testo (max 3 righe) e Bottoni Rapidi.
-                        // Non si muove spostandosi tra le icone pulsanti; scorre sotto SOLO con D-Pad Giù.
+                        // TV & TABLET LANDSCAPE HERO (Stile Netflix cinematografico)
+                        // Grande immagine orizzontale protagonista + gradiente scuro progressivo +
+                        // gerarchia pulita in basso a sinistra + barra azioni D-Pad bloccata.
                         // =========================================================================
                         item(
                             key = "detail_tv_hero_stage_${currentItem.uniqueKey}",
                             contentType = "detail_tv_hero_stage"
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(tvHeroStageHeight)
-                                    .testTag("detail_tv_hero_stage")
-                            ) {
-                                // Sfondo cinematografico ad alto contrasto
-                                AsyncImage(
-                                    model = rememberSizedDetailImageRequest(
-                                        url = currentItem.backdropUrl ?: currentItem.posterUrl,
-                                        widthDp = 960.dp,
-                                        heightDp = tvHeroStageHeight
-                                    ),
-                                    contentDescription = currentItem.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-
-                                // Doppia vignettatura (orizzontale + verticale) per leggibilità ottimale a 3 metri
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                0f to NetflixBlack.copy(alpha = 0.94f),
-                                                0.45f to NetflixBlack.copy(alpha = 0.80f),
-                                                1f to NetflixBlack.copy(alpha = 0.45f)
-                                            )
-                                        )
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                0f to NetflixBlack.copy(alpha = 0.65f),
-                                                0.35f to Color.Transparent,
-                                                0.82f to NetflixBlack.copy(alpha = 0.88f),
-                                                1f to NetflixBlack
-                                            )
-                                        )
-                                )
-
-                                // Contenuto perfettamente centrato: Locandina a sinistra + Info brevi e Bottoni rapidi a destra
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 44.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(28.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // Locandina verticale 2:3 ben visibile e centrata
-                                    Card(
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = CardDefaults.cardColors(containerColor = NetflixCardSurface),
-                                        border = BorderStroke(1.5.dp, NetflixWhite.copy(alpha = 0.24f)),
-                                        modifier = Modifier
-                                            .width(180.dp)
-                                            .height(270.dp)
-                                            .shadow(16.dp, RoundedCornerShape(14.dp))
-                                            .testTag("detail_tv_poster")
-                                    ) {
-                                        Box(modifier = Modifier.fillMaxSize()) {
-                                            AsyncImage(
-                                                model = rememberSizedDetailImageRequest(
-                                                    url = currentItem.posterUrl ?: currentItem.backdropUrl,
-                                                    widthDp = 180.dp,
-                                                    heightDp = 270.dp
-                                                ),
-                                                contentDescription = "Locandina ${currentItem.title}",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            Surface(
-                                                color = NetflixBlack.copy(alpha = 0.78f),
-                                                shape = RoundedCornerShape(bottomEnd = 10.dp),
-                                                modifier = Modifier.align(Alignment.TopStart)
-                                            ) {
-                                                Text(
-                                                    text = if (currentItem.isSeries) "SERIE TV" else "FILM",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = NetflixWhite,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                                )
-                                            }
-                                        }
+                            MediaDetailTvHeroStage(
+                                currentItem = currentItem,
+                                details = details,
+                                savedProgress = savedProgress,
+                                isInWatchlist = isInWatchlist,
+                                viewportWidth = viewportWidth,
+                                viewportHeight = tvHeroStageHeight,
+                                hasBelowFoldContent = hasBelowFoldContent,
+                                playFocusRequester = detailPlayFocusRequester,
+                                episodesFocusRequester = detailEpisodesFocusRequester,
+                                trailerFocusRequester = detailTrailerFocusRequester,
+                                watchlistFocusRequester = detailWatchlistFocusRequester,
+                                restartFocusRequester = detailRestartFocusRequester,
+                                topReturnTarget = topReturnTarget,
+                                downTargetFromActions = downTargetFromActions,
+                                onDownKeyFromActions = handleActionDownKey,
+                                onPlayFocusChange = { focused ->
+                                    focusTracker.playFocused = focused
+                                    if (focused) {
+                                        focusTracker.heroStageLockActive = true
+                                        focusTracker.lastHeroActionRequester = detailPlayFocusRequester
                                     }
-
-                                    // Colonna destra: Metadati compatti, Titolo, Breve Testo (max 3 righe) e Bottoni Rapidi
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Surface(
-                                                color = NetflixRed,
-                                                shape = RoundedCornerShape(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "VIXSRC STREAM",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = "${currentItem.matchPercentage}% Compatibile",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = NetflixMatchGreen
-                                            )
-                                            if (currentItem.releaseYear.isNotBlank()) {
-                                                Text(
-                                                    text = currentItem.releaseYear,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = NetflixLightGray
-                                                )
-                                            }
-                                            Surface(
-                                                color = NetflixElevatedSurface,
-                                                shape = RoundedCornerShape(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "FHD • HLS",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = NetflixWhite,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                            if (details?.runtimeMinutes != null && details.runtimeMinutes > 0) {
-                                                Text(
-                                                    text = "${details.runtimeMinutes} min",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = NetflixLightGray
-                                                )
-                                            } else if (details != null && details.numberOfSeasons > 0) {
-                                                Text(
-                                                    text = "${details.numberOfSeasons} Stagioni",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = NetflixLightGray
-                                                )
-                                            }
-                                            if (!details?.genres.isNullOrEmpty()) {
-                                                Text(
-                                                    text = "• ${details?.genres?.take(3)?.joinToString(", ")}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = NetflixLightGray,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        Text(
-                                            text = currentItem.title,
-                                            style = MaterialTheme.typography.headlineLarge,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = NetflixWhite,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-
-                                        if (!details?.tagline.isNullOrBlank()) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = "\"${details?.tagline}\"",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = NetflixLightGray,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        // Breve testo (sinossi sintetica max 3 righe)
-                                        if (currentItem.overview.isNotBlank()) {
-                                            Text(
-                                                text = currentItem.overview,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = NetflixWhite.copy(alpha = 0.92f),
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.testTag("detail_short_overview")
-                                            )
-                                        }
-
-                                        // Indicatore compatto di ripresa se salvato in Continua a guardare
-                                        if (savedProgress != null && savedProgress.startSeconds > 0L) {
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(0.85f)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(NetflixCardSurface.copy(alpha = 0.9f))
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                            ) {
-                                                val epBadge = if (savedProgress.seasonNumber != null && savedProgress.episodeNumber != null) {
-                                                    "S${savedProgress.seasonNumber}:E${savedProgress.episodeNumber} • "
-                                                } else ""
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = "${epBadge}Riprendi da ${formatSecondsToMmSs(savedProgress.startSeconds)}",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = NetflixWhite
-                                                    )
-                                                    Text(
-                                                        text = "${savedProgress.startMinutes} min",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = NetflixRed
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                LinearProgressIndicator(
-                                                    progress = { savedProgress.progressFraction },
-                                                    color = NetflixRed,
-                                                    trackColor = NetflixElevatedSurface,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(4.dp)
-                                                        .clip(RoundedCornerShape(2.dp))
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(14.dp))
-
-                                        // Bottoni Rapidi (navigazione D-Pad Sinistra/Destra bloccata nella riga senza
-                                        // alcun movimento verticale; D-Pad Giù scorre alle sezioni sottostanti)
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .focusGroup(),
-                                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            DetailRoundActionButton(
-                                                icon = Icons.Default.PlayArrow,
-                                                label = if (hasResumeProgress) "Riprendi" else "Riproduci",
-                                                contentDescription = playActionDesc,
-                                                containerColor = NetflixWhite,
-                                                contentColor = NetflixBlack,
-                                                focusedBorderColor = NetflixRed,
-                                                focusRequester = detailPlayFocusRequester,
-                                                upFocusRequester = topReturnTarget,
-                                                downFocusRequester = downTargetFromActions,
-                                                leftFocusRequester = null,
-                                                rightFocusRequester = detailTrailerFocusRequester,
-                                                lockHorizontalRow = true,
-                                                onDownKey = handleActionDownKey,
-                                                onFocusChange = { focused ->
-                                                    focusTracker.playFocused = focused
-                                                    if (focused) focusTracker.heroStageLockActive = true
-                                                },
-                                                testTag = "detail_play_button",
-                                                onClick = { onPlayMain(false) }
-                                            )
-
-                                            DetailRoundActionButton(
-                                                icon = Icons.Default.SmartDisplay,
-                                                label = "Trailer",
-                                                contentDescription = "Guarda Trailer su YouTube",
-                                                containerColor = NetflixRed,
-                                                contentColor = Color.White,
-                                                focusedBorderColor = NetflixWhite,
-                                                focusRequester = detailTrailerFocusRequester,
-                                                upFocusRequester = topReturnTarget,
-                                                downFocusRequester = downTargetFromActions,
-                                                leftFocusRequester = detailPlayFocusRequester,
-                                                rightFocusRequester = detailWatchlistFocusRequester,
-                                                lockHorizontalRow = true,
-                                                onDownKey = handleActionDownKey,
-                                                onFocusChange = { focused ->
-                                                    focusTracker.trailerFocused = focused
-                                                    if (focused) {
-                                                        focusTracker.userMovedFocus = true
-                                                        focusTracker.heroStageLockActive = true
-                                                    }
-                                                },
-                                                testTag = "detail_watch_trailer_button",
-                                                onClick = onOpenYouTubeTrailerPopup
-                                            )
-
-                                            DetailRoundActionButton(
-                                                icon = if (isInWatchlist) Icons.Default.Check else Icons.Default.Add,
-                                                label = if (isInWatchlist) "Nella lista" else "La mia lista",
-                                                contentDescription = if (isInWatchlist) "Rimuovi dalla Mia Lista" else "Aggiungi alla Lista",
-                                                containerColor = watchlistBg,
-                                                contentColor = watchlistTint,
-                                                borderColor = watchlistBorder,
-                                                focusedBorderColor = NetflixWhite,
-                                                focusRequester = detailWatchlistFocusRequester,
-                                                upFocusRequester = topReturnTarget,
-                                                downFocusRequester = downTargetFromActions,
-                                                leftFocusRequester = detailTrailerFocusRequester,
-                                                rightFocusRequester = if (hasResumeProgress) detailRestartFocusRequester else null,
-                                                lockHorizontalRow = true,
-                                                onDownKey = handleActionDownKey,
-                                                onFocusChange = { focused ->
-                                                    if (focused) {
-                                                        focusTracker.userMovedFocus = true
-                                                        focusTracker.heroStageLockActive = true
-                                                    }
-                                                },
-                                                testTag = "detail_watchlist_button",
-                                                onClick = onToggleWatchlist
-                                            )
-
-                                            if (hasResumeProgress) {
-                                                DetailRoundActionButton(
-                                                    icon = Icons.Default.Replay,
-                                                    label = "Dall'inizio",
-                                                    contentDescription = "Riproduci dall'inizio",
-                                                    containerColor = NetflixCardSurface,
-                                                    contentColor = NetflixWhite,
-                                                    borderColor = NetflixElevatedSurface,
-                                                    focusedBorderColor = NetflixWhite,
-                                                    focusRequester = detailRestartFocusRequester,
-                                                    upFocusRequester = topReturnTarget,
-                                                    downFocusRequester = downTargetFromActions,
-                                                    leftFocusRequester = detailWatchlistFocusRequester,
-                                                    rightFocusRequester = null,
-                                                    lockHorizontalRow = true,
-                                                    onDownKey = handleActionDownKey,
-                                                    onFocusChange = { focused ->
-                                                        if (focused) {
-                                                            focusTracker.userMovedFocus = true
-                                                            focusTracker.heroStageLockActive = true
-                                                        }
-                                                    },
-                                                    testTag = "detail_restart_button",
-                                                    onClick = { onPlayMain(true) }
-                                                )
-                                            }
-                                        }
+                                },
+                                onTrailerFocusChange = { focused ->
+                                    focusTracker.trailerFocused = focused
+                                    if (focused) {
+                                        focusTracker.userMovedFocus = true
+                                        focusTracker.heroStageLockActive = true
                                     }
-                                }
-
-                                // Indicatore inferiore per far capire che premendo GIÙ sul D-Pad si accede al resto
-                                if (hasBelowFoldContent) {
-                                    Surface(
-                                        color = NetflixBlack.copy(alpha = 0.72f),
-                                        shape = RoundedCornerShape(50),
-                                        border = BorderStroke(1.dp, NetflixElevatedSurface.copy(alpha = 0.7f)),
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 12.dp)
-                                            .testTag("detail_dpad_down_hint")
-                                    ) {
-                                        Text(
-                                            text = if (currentItem.isSeries) {
-                                                "Premi ▼ GIÙ sul telecomando per Episodi, Cast e Titoli Simili"
-                                            } else {
-                                                "Premi ▼ GIÙ sul telecomando per Cast e Titoli Simili"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = NetflixLightGray,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                                        )
+                                },
+                                onSecondaryFocusChange = { focused ->
+                                    if (focused) {
+                                        focusTracker.userMovedFocus = true
+                                        focusTracker.heroStageLockActive = true
                                     }
-                                }
-                            }
+                                },
+                                onPlayMain = onPlayMain,
+                                onOpenEpisodes = handleOpenEpisodesFromHero,
+                                onOpenTrailer = onOpenYouTubeTrailerPopup,
+                                onToggleWatchlist = onToggleWatchlist
+                            )
                         }
                     } else {
                         // =========================================================================
-                        // LAYOUT TOUCH / SMARTPHONE
+                        // LAYOUT PORTRAIT SMARTPHONE (Coerente con impostazione Netflix)
                         // =========================================================================
-                        item(key = "detail_backdrop_${currentItem.uniqueKey}", contentType = "detail_backdrop") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(280.dp)
-                            ) {
-                                AsyncImage(
-                                    model = rememberSizedDetailImageRequest(
-                                        url = currentItem.backdropUrl ?: currentItem.posterUrl,
-                                        widthDp = 640.dp,
-                                        heightDp = 280.dp
-                                    ),
-                                    contentDescription = currentItem.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                0f to NetflixBlack.copy(alpha = 0.5f),
-                                                0.5f to Color.Transparent,
-                                                1f to NetflixBlack
-                                            )
-                                        )
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .align(Alignment.Center)
-                                        .focusProperties { canFocus = false }
-                                        .clip(CircleShape)
-                                        .background(NetflixRed.copy(alpha = 0.9f))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = { onPlayMain(false) }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "Avvia Streaming",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(38.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        item(key = "detail_main_info_${currentItem.uniqueKey}", contentType = "detail_info") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        color = NetflixRed,
-                                        shape = RoundedCornerShape(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "VIXSRC STREAM",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
+                        item(
+                            key = "detail_mobile_hero_${currentItem.uniqueKey}",
+                            contentType = "detail_mobile_hero"
+                        ) {
+                            MediaDetailMobileHeroSection(
+                                currentItem = currentItem,
+                                details = details,
+                                savedProgress = savedProgress,
+                                isInWatchlist = isInWatchlist,
+                                playFocusRequester = detailPlayFocusRequester,
+                                episodesFocusRequester = detailEpisodesFocusRequester,
+                                trailerFocusRequester = detailTrailerFocusRequester,
+                                watchlistFocusRequester = detailWatchlistFocusRequester,
+                                restartFocusRequester = detailRestartFocusRequester,
+                                topReturnTarget = topReturnTarget,
+                                downTargetFromActions = downTargetFromActions,
+                                onDownKeyFromActions = handleActionDownKey,
+                                onPlayFocusChange = { focused ->
+                                    focusTracker.playFocused = focused
+                                    if (focused) {
+                                        focusTracker.lastHeroActionRequester = detailPlayFocusRequester
                                     }
-                                    Text(
-                                        text = "${currentItem.matchPercentage}% Compatibile",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = NetflixMatchGreen
-                                    )
-                                    if (currentItem.releaseYear.isNotBlank()) {
-                                        Text(
-                                            text = currentItem.releaseYear,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = NetflixLightGray
-                                        )
-                                    }
-                                    Surface(
-                                        color = NetflixElevatedSurface,
-                                        shape = RoundedCornerShape(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "FHD • HLS",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = NetflixWhite,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    if (details?.runtimeMinutes != null && details.runtimeMinutes > 0) {
-                                        Text(
-                                            text = "${details.runtimeMinutes} min",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = NetflixLightGray
-                                        )
-                                    } else if (details != null && details.numberOfSeasons > 0) {
-                                        Text(
-                                            text = "${details.numberOfSeasons} Stagioni",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = NetflixLightGray
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Text(
-                                    text = currentItem.title,
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    color = NetflixWhite
-                                )
-
-                                if (!details?.tagline.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "\"${details?.tagline}\"",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = NetflixLightGray
-                                    )
-                                }
-
-                                if (savedProgress != null && savedProgress.startSeconds > 0L) {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(NetflixCardSurface)
-                                            .padding(12.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            val epBadge = if (savedProgress.seasonNumber != null && savedProgress.episodeNumber != null) {
-                                                "S${savedProgress.seasonNumber}:E${savedProgress.episodeNumber} • "
-                                            } else ""
-                                            Text(
-                                                text = "${epBadge}Salvato su Room al minuto ${savedProgress.startMinutes} (${formatSecondsToMmSs(savedProgress.startSeconds)})",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = NetflixWhite
-                                            )
-                                            Text(
-                                                text = "startAt=${savedProgress.startSeconds}s",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = NetflixRed
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        LinearProgressIndicator(
-                                            progress = { savedProgress.progressFraction },
-                                            color = NetflixRed,
-                                            trackColor = NetflixElevatedSurface,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(5.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusGroup(),
-                                    horizontalArrangement = Arrangement.spacedBy(if (hasResumeProgress) 18.dp else 24.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    DetailRoundActionButton(
-                                        icon = Icons.Default.PlayArrow,
-                                        label = if (hasResumeProgress) "Riprendi" else "Riproduci",
-                                        contentDescription = playActionDesc,
-                                        containerColor = NetflixWhite,
-                                        contentColor = NetflixBlack,
-                                        focusedBorderColor = NetflixRed,
-                                        focusRequester = detailPlayFocusRequester,
-                                        upFocusRequester = topReturnTarget,
-                                        downFocusRequester = downTargetFromActions,
-                                        rightFocusRequester = detailTrailerFocusRequester,
-                                        lockHorizontalRow = true,
-                                        onDownKey = handleActionDownKey,
-                                        onFocusChange = { focused -> focusTracker.playFocused = focused },
-                                        testTag = "detail_play_button",
-                                        onClick = { onPlayMain(false) }
-                                    )
-
-                                    DetailRoundActionButton(
-                                        icon = Icons.Default.SmartDisplay,
-                                        label = "Trailer",
-                                        contentDescription = "Guarda Trailer su YouTube",
-                                        containerColor = NetflixRed,
-                                        contentColor = Color.White,
-                                        focusedBorderColor = NetflixWhite,
-                                        focusRequester = detailTrailerFocusRequester,
-                                        upFocusRequester = topReturnTarget,
-                                        downFocusRequester = downTargetFromActions,
-                                        leftFocusRequester = detailPlayFocusRequester,
-                                        rightFocusRequester = detailWatchlistFocusRequester,
-                                        lockHorizontalRow = true,
-                                        onDownKey = handleActionDownKey,
-                                        onFocusChange = { focused ->
-                                            focusTracker.trailerFocused = focused
-                                            if (focused) focusTracker.userMovedFocus = true
-                                        },
-                                        testTag = "detail_watch_trailer_button",
-                                        onClick = onOpenYouTubeTrailerPopup
-                                    )
-
-                                    DetailRoundActionButton(
-                                        icon = if (isInWatchlist) Icons.Default.Check else Icons.Default.Add,
-                                        label = if (isInWatchlist) "Nella lista" else "La mia lista",
-                                        contentDescription = if (isInWatchlist) "Rimuovi dalla Mia Lista" else "Aggiungi alla Lista",
-                                        containerColor = watchlistBg,
-                                        contentColor = watchlistTint,
-                                        borderColor = watchlistBorder,
-                                        focusedBorderColor = NetflixWhite,
-                                        focusRequester = detailWatchlistFocusRequester,
-                                        upFocusRequester = topReturnTarget,
-                                        downFocusRequester = downTargetFromActions,
-                                        leftFocusRequester = detailTrailerFocusRequester,
-                                        rightFocusRequester = if (hasResumeProgress) detailRestartFocusRequester else null,
-                                        lockHorizontalRow = true,
-                                        onDownKey = handleActionDownKey,
-                                        onFocusChange = { focused ->
-                                            if (focused) focusTracker.userMovedFocus = true
-                                        },
-                                        testTag = "detail_watchlist_button",
-                                        onClick = onToggleWatchlist
-                                    )
-
-                                    if (hasResumeProgress) {
-                                        DetailRoundActionButton(
-                                            icon = Icons.Default.Replay,
-                                            label = "Dall'inizio",
-                                            contentDescription = "Riproduci dall'inizio",
-                                            containerColor = NetflixCardSurface,
-                                            contentColor = NetflixWhite,
-                                            borderColor = NetflixElevatedSurface,
-                                            focusedBorderColor = NetflixWhite,
-                                            focusRequester = detailRestartFocusRequester,
-                                            upFocusRequester = topReturnTarget,
-                                            downFocusRequester = downTargetFromActions,
-                                            leftFocusRequester = detailWatchlistFocusRequester,
-                                            lockHorizontalRow = true,
-                                            onDownKey = handleActionDownKey,
-                                            onFocusChange = { focused ->
-                                                if (focused) focusTracker.userMovedFocus = true
-                                            },
-                                            testTag = "detail_restart_button",
-                                            onClick = { onPlayMain(true) }
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                if (currentItem.overview.isNotBlank()) {
-                                    Text(
-                                        text = currentItem.overview,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = NetflixWhite
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                }
-
-                                if (!details?.genres.isNullOrEmpty()) {
-                                    Text(
-                                        text = "Generi: ${details?.genres?.joinToString(", ")}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = NetflixLightGray
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "TMDB ID: ${currentItem.id} • Endpoint VixSrc: https://vixsrc.to/${currentItem.mediaType}/${currentItem.id}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NetflixMutedGray
-                                )
-                            }
+                                },
+                                onTrailerFocusChange = { focused ->
+                                    focusTracker.trailerFocused = focused
+                                    if (focused) focusTracker.userMovedFocus = true
+                                },
+                                onSecondaryFocusChange = { focused ->
+                                    if (focused) focusTracker.userMovedFocus = true
+                                },
+                                onPlayMain = onPlayMain,
+                                onOpenEpisodes = handleOpenEpisodesFromHero,
+                                onOpenTrailer = onOpenYouTubeTrailerPopup,
+                                onToggleWatchlist = onToggleWatchlist
+                            )
                         }
                     }
 
@@ -1466,17 +875,18 @@ fun MediaDetailScreen(
                             else -> null
                         }
                         item(key = "detail_cast_section", contentType = "detail_cast") {
+                            val sectionPad = if (isTvDevice) 32.dp else 16.dp
                             Spacer(modifier = Modifier.height(18.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    .padding(horizontal = sectionPad, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "Cast Principale",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = NetflixWhite
                                 )
@@ -1511,8 +921,8 @@ fun MediaDetailScreen(
                             }
                             LazyRow(
                                 state = castListState,
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                contentPadding = PaddingValues(horizontal = sectionPad, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 modifier = Modifier.testTag("detail_cast_section")
                             ) {
                                 itemsIndexed(
@@ -1587,14 +997,35 @@ fun MediaDetailScreen(
                             else -> null
                         }
                         item(key = "detail_seasons_header", contentType = "detail_seasons") {
+                            val sectionPad = if (isTvDevice) 32.dp else 16.dp
                             Spacer(modifier = Modifier.height(22.dp))
-                            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                Text(
-                                    text = "Episodi (Streaming diretto VixSrc)",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = NetflixWhite
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
+                            Column(modifier = Modifier.padding(horizontal = sectionPad)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Episodi",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NetflixWhite
+                                    )
+                                    val watchedInSeason = currentState.watchedCountsBySeason[currentState.selectedSeason] ?: 0
+                                    if (episodesList.isNotEmpty()) {
+                                        val countSummary = if (watchedInSeason > 0) {
+                                            "Stagione ${currentState.selectedSeason} · $watchedInSeason/${episodesList.size} visti"
+                                        } else {
+                                            "Stagione ${currentState.selectedSeason} · ${episodesList.size} episodi"
+                                        }
+                                        Text(
+                                            text = countSummary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = NetflixLightGray
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(12.dp))
 
                                 val seasons = details?.seasons.orEmpty()
                                 if (seasons.isNotEmpty()) {
@@ -1606,14 +1037,14 @@ fun MediaDetailScreen(
                                             .fillMaxWidth()
                                             .horizontalScroll(rememberScrollState())
                                             .focusGroup(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         seasons.forEachIndexed { sIndex, season ->
                                             val isSelected = currentState.selectedSeason == season.seasonNumber
                                             val isSeasonCompleted = season.seasonNumber in currentState.completedSeasonNumbers
                                             val seasonBg = when {
                                                 isSelected -> NetflixRed
-                                                isSeasonCompleted -> NetflixMatchGreen.copy(alpha = 0.22f)
+                                                isSeasonCompleted -> NetflixMatchGreen.copy(alpha = 0.20f)
                                                 else -> NetflixCardSurface
                                             }
                                             val seasonBorder = when {
@@ -1623,12 +1054,13 @@ fun MediaDetailScreen(
                                             }
                                             Surface(
                                                 color = seasonBg,
-                                                shape = RoundedCornerShape(8.dp),
+                                                shape = RoundedCornerShape(6.dp),
                                                 border = BorderStroke(
                                                     width = if (isSeasonCompleted) 1.5.dp else 1.dp,
                                                     color = seasonBorder
                                                 ),
                                                 modifier = Modifier
+                                                    .heightIn(min = 48.dp)
                                                     .testTag("detail_season_chip_${season.seasonNumber}")
                                                     .then(
                                                         if (sIndex == selectedSeasonIndex) {
@@ -1676,8 +1108,8 @@ fun MediaDetailScreen(
                                                         downFromSeasonsTarget?.second?.takeIfAttached()?.let { down = it }
                                                     }
                                                     .tvFocusableControl(
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        focusedScale = 1.06f,
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        focusedScale = 1.05f,
                                                         focusTag = "detail_season_chip_${season.seasonNumber}",
                                                         onFocusChange = { focused ->
                                                             if (focused) {
@@ -1691,7 +1123,7 @@ fun MediaDetailScreen(
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                                 ) {
                                                     if (isSeasonCompleted) {
                                                         Icon(
@@ -1870,6 +1302,7 @@ fun MediaDetailScreen(
                                     }
                                 }
                             }
+                            val sectionPad = if (isTvDevice) 32.dp else 16.dp
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1882,12 +1315,12 @@ fun MediaDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = NetflixWhite,
                                     modifier = Modifier
-                                        .padding(horizontal = 24.dp, vertical = 4.dp)
+                                        .padding(horizontal = sectionPad, vertical = 4.dp)
                                         .testTag("detail_saga_section_title")
                                 )
                                 LazyRow(
                                     state = sagaListState,
-                                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                                    contentPadding = PaddingValues(horizontal = sectionPad, vertical = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier.testTag("detail_saga_row_${currentItem.uniqueKey}")
                                 ) {
@@ -2044,7 +1477,7 @@ fun MediaDetailScreen(
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = if (isTvDevice) 32.dp else 16.dp, vertical = 14.dp)
                         .focusGroup()
                 ) {
                     if (detailStackDepth > 1) {
@@ -2223,118 +1656,6 @@ fun MediaDetailScreen(
 }
 
 @Composable
-private fun DetailRoundActionButton(
-    icon: ImageVector,
-    label: String,
-    contentDescription: String,
-    containerColor: Color,
-    contentColor: Color,
-    borderColor: Color = Color.Transparent,
-    focusedBorderColor: Color = NetflixWhite,
-    focusRequester: FocusRequester? = null,
-    upFocusRequester: FocusRequester? = null,
-    downFocusRequester: FocusRequester? = null,
-    leftFocusRequester: FocusRequester? = null,
-    rightFocusRequester: FocusRequester? = null,
-    lockHorizontalRow: Boolean = false,
-    onDownKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null,
-    onFocusChange: ((Boolean) -> Unit)? = null,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(72.dp)
-            .height(80.dp)
-    ) {
-        Surface(
-            color = containerColor,
-            shape = CircleShape,
-            border = if (borderColor != Color.Transparent) BorderStroke(1.dp, borderColor) else null,
-            modifier = Modifier
-                .size(56.dp)
-                .safeFocusRequester(focusRequester)
-                .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type == KeyEventType.KeyDown) {
-                        when (keyEvent.key) {
-                            Key.DirectionUp -> upFocusRequester.safeRequestFocus()
-                            Key.DirectionDown -> {
-                                if (onDownKey != null) {
-                                    onDownKey.invoke(keyEvent)
-                                } else {
-                                    downFocusRequester?.safeRequestFocus() ?: true
-                                }
-                            }
-                            Key.DirectionLeft -> {
-                                if (leftFocusRequester != null) {
-                                    leftFocusRequester.safeRequestFocus()
-                                } else {
-                                    lockHorizontalRow
-                                }
-                            }
-                            Key.DirectionRight -> {
-                                if (rightFocusRequester != null) {
-                                    rightFocusRequester.safeRequestFocus()
-                                } else {
-                                    lockHorizontalRow
-                                }
-                            }
-                            else -> false
-                        }
-                    } else {
-                        false
-                    }
-                }
-                .focusProperties {
-                    upFocusRequester.takeIfAttached()?.let { up = it }
-                    if (onDownKey == null) {
-                        downFocusRequester.takeIfAttached()?.let { down = it }
-                    }
-                    leftFocusRequester.takeIfAttached()?.let { left = it }
-                    rightFocusRequester.takeIfAttached()?.let { right = it }
-                }
-                .tvFocusableControl(
-                    shape = CircleShape,
-                    focusedScale = 1.12f,
-                    focusedBorderColor = focusedBorderColor,
-                    focusTag = testTag,
-                    onFocusChange = { focused ->
-                        isFocused = focused
-                        onFocusChange?.invoke(focused)
-                    },
-                    onClick = onClick
-                )
-                .testTag(testTag)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = contentColor,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Normal,
-            color = if (isFocused) NetflixWhite else NetflixLightGray,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
 private fun rememberSizedDetailImageRequest(
     url: String?,
     widthDp: Dp,
@@ -2357,17 +1678,17 @@ private fun CastCard(
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = RoundedCornerShape(8.dp)
 
     Column(
         modifier = modifier
-            .width(104.dp)
+            .width(106.dp)
             .tvFocusableControl(
                 shape = cardShape,
-                focusedScale = 1.09f,
+                focusedScale = 1.07f,
                 focusedBorderColor = NetflixWhite,
                 unfocusedBorderColor = Color.Transparent,
-                borderWidth = 2.5.dp,
+                borderWidth = 2.dp,
                 focusTag = "cast_card_${actor.id}",
                 onFocusChange = { focused ->
                     isFocused = focused
@@ -2482,11 +1803,11 @@ private fun EpisodeRowItem(
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val thumbWidth = if (isTvDevice) 248.dp else 172.dp
-    val thumbHeight = if (isTvDevice) 140.dp else 97.dp
-    val cardCorner = if (isTvDevice) 14.dp else 12.dp
-    val playCircleSize = if (isTvDevice) 50.dp else 42.dp
-    val playIconSize = if (isTvDevice) 30.dp else 24.dp
+    val thumbWidth = if (isTvDevice) 240.dp else 164.dp
+    val thumbHeight = if (isTvDevice) 135.dp else 92.dp
+    val cardCorner = 8.dp
+    val playCircleSize = if (isTvDevice) 46.dp else 40.dp
+    val playIconSize = if (isTvDevice) 28.dp else 22.dp
 
     Card(
         shape = RoundedCornerShape(cardCorner),
@@ -2494,21 +1815,21 @@ private fun EpisodeRowItem(
             containerColor = if (isFocused) NetflixCardSurface else NetflixDarkSurface
         ),
         border = if (isFocused) {
-            BorderStroke(if (isTvDevice) 2.5.dp else 2.dp, NetflixWhite)
+            BorderStroke(2.5.dp, NetflixWhite)
         } else if (isWatched) {
             BorderStroke(1.dp, NetflixMatchGreen.copy(alpha = 0.45f))
         } else {
-            BorderStroke(1.dp, NetflixElevatedSurface.copy(alpha = 0.55f))
+            BorderStroke(1.dp, NetflixElevatedSurface.copy(alpha = 0.45f))
         },
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (isTvDevice) 20.dp else 16.dp,
-                vertical = if (isTvDevice) 8.dp else 7.dp
+                horizontal = if (isTvDevice) 32.dp else 16.dp,
+                vertical = if (isTvDevice) 7.dp else 6.dp
             )
             .tvFocusableControl(
                 shape = RoundedCornerShape(cardCorner),
-                focusedScale = if (isTvDevice) 1.02f else 1.015f,
+                focusedScale = if (isTvDevice) 1.015f else 1.01f,
                 focusedBorderColor = NetflixWhite,
                 focusTag = "episode_card_${episode.seasonNumber}_${episode.episodeNumber}",
                 onFocusChange = { focused ->
@@ -2520,17 +1841,17 @@ private fun EpisodeRowItem(
             )
             .testTag("episode_card_${episode.seasonNumber}_${episode.episodeNumber}")
     ) {
-        Column(modifier = Modifier.padding(if (isTvDevice) 16.dp else 14.dp)) {
+        Column(modifier = Modifier.padding(if (isTvDevice) 14.dp else 12.dp)) {
             Row(
                 verticalAlignment = if (isTvDevice) Alignment.Top else Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isTvDevice) 20.dp else 14.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isTvDevice) 18.dp else 12.dp)
             ) {
-                // Miniatura 16:9 ingrandita ad alta leggibilità senza distorsioni
+                // Miniatura 16:9 ad alta leggibilità senza distorsioni
                 Box(
                     modifier = Modifier
                         .width(thumbWidth)
                         .height(thumbHeight)
-                        .clip(RoundedCornerShape(if (isTvDevice) 10.dp else 8.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(NetflixCardSurface)
                         .testTag("episode_thumbnail_${episode.seasonNumber}_${episode.episodeNumber}")
                 ) {
@@ -2737,8 +2058,8 @@ private fun SagaMovieCard(
                 itemIndex = itemIndex,
                 listState = listState,
                 isFocused = isFocused,
-                shape = RoundedCornerShape(10.dp),
-                focusedScale = 1.08f,
+                shape = RoundedCornerShape(8.dp),
+                focusedScale = 1.07f,
                 focusTag = "saga_poster_card_${item.uniqueKey}",
                 onFocusedChanged = { focused ->
                     isFocused = focused
@@ -2750,7 +2071,7 @@ private fun SagaMovieCard(
             .testTag("saga_poster_card_${item.uniqueKey}")
     ) {
         Card(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(8.dp),
             colors = CardDefaults.cardColors(containerColor = NetflixCardSurface),
             modifier = Modifier
                 .fillMaxWidth()
