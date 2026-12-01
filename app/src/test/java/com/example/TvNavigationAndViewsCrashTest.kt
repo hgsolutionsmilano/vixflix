@@ -299,7 +299,7 @@ class TvNavigationAndViewsCrashTest {
         // Test Movie Detail (con overview lungo, trailer, cast con attori duplicati, serie TV + episodi)
         composeRule.onNodeWithTag("tv_rail_movies").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hero_info_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("hero_slider_card_movie_200", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag("detail_play_button", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -474,7 +474,7 @@ class TvNavigationAndViewsCrashTest {
         // Apri Serie TV e apri i dettagli della prima serie (id 500)
         composeRule.onNodeWithTag("tv_rail_series").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hero_info_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             shadowOf(Looper.getMainLooper()).idle()
             val ds = viewModel.detailState.value
@@ -534,8 +534,13 @@ class TvNavigationAndViewsCrashTest {
         composeRule.onNodeWithTag("detail_close_button").performClick()
         composeRule.waitForIdle()
 
-        // Avvia player dalla Hero e testa tasti telecomando in schermata di caricamento + Annulla
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true).performClick()
+        // Avvia player passando dallo slider Hero -> Dettaglio -> Play e testa tasti telecomando in schermata di caricamento + Annulla
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("detail_play_button", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("detail_play_button", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag("vix_player_screen", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -562,6 +567,10 @@ class TvNavigationAndViewsCrashTest {
             }
         }
         composeRule.waitForIdle()
+        if (composeRule.onAllNodesWithTag("detail_close_button", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("detail_close_button", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+        }
         assertTrue(
             composeRule.onAllNodesWithTag("hero_banner_card", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -573,7 +582,7 @@ class TvNavigationAndViewsCrashTest {
         launchTvApp()
 
         // 1. In Home (con Continua a guardare attivo), premi D-Pad Giù dall'Hero -> Continua a guardare -> Banner Piattaforma -> Riga sotto
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
 
@@ -594,7 +603,7 @@ class TvNavigationAndViewsCrashTest {
         composeRule.onNodeWithTag("tv_rail_movies").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_200", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionUp) }
         composeRule.waitForIdle()
 
@@ -602,7 +611,7 @@ class TvNavigationAndViewsCrashTest {
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_200", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
 
@@ -778,7 +787,7 @@ class TvNavigationAndViewsCrashTest {
         composeRule.onNodeWithTag("tv_rail_movies").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("hero_info_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("hero_slider_card_movie_200", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag("detail_tv_hero_stage", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty() &&
@@ -813,7 +822,7 @@ class TvNavigationAndViewsCrashTest {
             // 1. Apri la scheda dettaglio di un film
             composeRule.onNodeWithTag("tv_rail_movies").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("hero_info_button", useUnmergedTree = true).performClick()
+            composeRule.onNodeWithTag("hero_slider_card_movie_200", useUnmergedTree = true).performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithTag("detail_play_button", useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
@@ -891,7 +900,7 @@ class TvNavigationAndViewsCrashTest {
             .fetchSemanticsNode().positionInRoot.y
         assertTrue("Home initial hero top should be near 0f, was $homeInitialHeroTop", kotlin.math.abs(homeInitialHeroTop) < 5f)
 
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         assertTrue("Focus must move to continue_watching_card_movie_101", isFocused("continue_watching_card_movie_101"))
@@ -930,7 +939,7 @@ class TvNavigationAndViewsCrashTest {
         composeRule.onNodeWithTag("continue_watching_card_movie_101", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionUp) }
         composeRule.waitForIdle()
-        assertTrue("Focus must return to hero_play_button", isFocused("hero_play_button"))
+        assertTrue("Focus must return to hero_slider_card_movie_100", isFocused("hero_slider_card_movie_100"))
 
         val homeRestoredHeroTop = composeRule.onNodeWithTag("hero_banner_card", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
@@ -946,10 +955,10 @@ class TvNavigationAndViewsCrashTest {
         val seriesInitialHeroTop = composeRule.onNodeWithTag("hero_banner_card", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
         assertTrue("Series initial hero top should be near 0f, was $seriesInitialHeroTop", kotlin.math.abs(seriesInitialHeroTop) < 5f)
-        assertTrue("Series hero_play_button must be focused on tab entry", isFocused("hero_play_button"))
+        assertTrue("Series hero_slider_card_tv_500 must be focused on tab entry", isFocused("hero_slider_card_tv_500"))
 
         // Scendi da Hero -> Serie TV in Tendenza (500) -> Serie TV Popolari (600) -> Serie TV Più Votate (604) -> Maratone (503)
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         assertTrue("Series must scroll down to Trending TV row (poster_card_tv_500)", isFocused("poster_card_tv_500"))
@@ -988,7 +997,7 @@ class TvNavigationAndViewsCrashTest {
         composeRule.onNodeWithTag("poster_card_tv_500", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionUp) }
         composeRule.waitForIdle()
-        assertTrue("Series must return focus to hero_play_button", isFocused("hero_play_button"))
+        assertTrue("Series must return focus to hero_slider_card_tv_500", isFocused("hero_slider_card_tv_500"))
 
         val seriesRestoredHeroTop = composeRule.onNodeWithTag("hero_banner_card", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
@@ -1006,7 +1015,7 @@ class TvNavigationAndViewsCrashTest {
         val moviesInitialHeroTop = composeRule.onNodeWithTag("hero_banner_card", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
 
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_200", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         assertTrue("Movies must scroll down to continue_watching_card_movie_101", isFocused("continue_watching_card_movie_101"))
@@ -1021,7 +1030,7 @@ class TvNavigationAndViewsCrashTest {
         composeRule.waitForIdle()
         assertTrue("Movies must scroll down to poster_card_movie_400", isFocused("poster_card_movie_400"))
 
-        // Risali fino a hero_play_button e verifica che sia l'Hero Banner sia la barra Categorie tornino in cima
+        // Risali fino alla prima card dello slider Hero e verifica che sia l'Hero Banner sia la barra Categorie tornino in cima
         composeRule.onNodeWithTag("poster_card_movie_400", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionUp) }
         composeRule.waitForIdle()
@@ -1031,7 +1040,7 @@ class TvNavigationAndViewsCrashTest {
         composeRule.onNodeWithTag("continue_watching_card_movie_101", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionUp) }
         composeRule.waitForIdle()
-        assertTrue("Movies must return focus to hero_play_button", isFocused("hero_play_button"))
+        assertTrue("Movies must return focus to hero_slider_card_movie_200", isFocused("hero_slider_card_movie_200"))
 
         val moviesRestoredHeroTop = composeRule.onNodeWithTag("hero_banner_card", useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
@@ -1133,7 +1142,7 @@ class TvNavigationAndViewsCrashTest {
         launchTvApp()
 
         // Apri la scheda dettaglio di un film come su Fire TV Stick (960x540dp con FEATURE_LEANBACK attivo)
-        composeRule.onNodeWithTag("hero_info_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -1215,7 +1224,7 @@ class TvNavigationAndViewsCrashTest {
         composeRule.onNodeWithTag("tv_rail_series").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
 
@@ -1359,13 +1368,17 @@ class TvNavigationAndViewsCrashTest {
     fun `horizontal navigation rail dpad enters on active tab navigates up down and restores exact content focus on right`() {
         launchTvApp()
 
-        // 1. All'avvio su Home il focus è su hero_play_button (al centro); Sinistra va su hero_watchlist_button e ancora Sinistra apre il menu laterale su tv_rail_home
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true).assertIsFocused()
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        // 1. All'avvio su Home il focus è sulla 1ª card dello slider Hero; Destra scorre alla 2ª card, Sinistra torna alla 1ª e ancora Sinistra apre il menu laterale su tv_rail_home
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hero_watchlist_button", useUnmergedTree = true).assertIsFocused()
-        composeRule.onNodeWithTag("hero_watchlist_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tv_rail_home", useUnmergedTree = true).assertIsFocused()
@@ -1384,14 +1397,14 @@ class TvNavigationAndViewsCrashTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tv_rail_profile_button", useUnmergedTree = true).assertIsFocused()
 
-        // 3. Destra dal menu laterale collassa la barra e riporta il focus sull'ultimo bottone Hero focalizzato (hero_watchlist_button)
+        // 3. Destra dal menu laterale collassa la barra e riporta il focus sull'ultima card Hero focalizzata
         composeRule.onNodeWithTag("tv_rail_profile_button", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hero_watchlist_button", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).assertIsFocused()
 
         // 4. Selezioniamo Serie TV dal menu laterale con Enter: il focus passa subito al contenuto di Serie TV
-        composeRule.onNodeWithTag("hero_watchlist_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tv_rail_home", useUnmergedTree = true).assertIsFocused()
@@ -1410,8 +1423,8 @@ class TvNavigationAndViewsCrashTest {
 
         // 5. In Serie TV, scendiamo sulla prima card della riga (poster_card_tv_500) e premiamo Sinistra:
         // deve atterrare su tv_rail_series (NON su tv_rail_home!)
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true).assertIsFocused()
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("poster_card_tv_500", useUnmergedTree = true).assertIsFocused()
@@ -1478,9 +1491,9 @@ class TvNavigationAndViewsCrashTest {
     fun `remote menu key opens poster quick action dialog navigates vertically escapes cleanly and opens rail from hero`() {
         launchTvApp()
 
-        // 1. Su Hero Banner il tasto MENU del telecomando apre il menu laterale sul tab attivo
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true).assertIsFocused()
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        // 1. Su Hero Slider il tasto MENU del telecomando apre il menu laterale sul tab attivo
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Menu) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tv_rail_home", useUnmergedTree = true).assertIsFocused()
@@ -1494,7 +1507,7 @@ class TvNavigationAndViewsCrashTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("poster_card_tv_500", useUnmergedTree = true).assertIsFocused()
@@ -1695,7 +1708,7 @@ class TvNavigationAndViewsCrashTest {
     fun `detail screen supports media play remote key and top bar edge locks without losing focus`() {
         launchTvApp()
 
-        composeRule.onNodeWithTag("hero_info_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             shadowOf(Looper.getMainLooper()).idle()
             composeRule.onAllNodesWithTag("detail_play_button", useUnmergedTree = true)
@@ -1737,9 +1750,9 @@ class TvNavigationAndViewsCrashTest {
         launchTvApp()
 
         // 1. HOME (Film): naviga solo con D-Pad fino alla 3ª locandina della riga Film di Tendenza (poster_card_movie_202)
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).assertIsFocused()
         // Giù -> Continua a guardare -> Piattaforme streaming -> Top 10 -> Film di Tendenza (200)
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("continue_watching_card_movie_101", useUnmergedTree = true)
@@ -1877,7 +1890,7 @@ class TvNavigationAndViewsCrashTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_tv_500", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("poster_card_tv_500", useUnmergedTree = true).assertIsFocused()
@@ -1953,7 +1966,7 @@ class TvNavigationAndViewsCrashTest {
         launchTvApp()
 
         // 1. Dalla Home scendi con D-Pad fino alla striscia Piattaforme Streaming (Hero -> Continua a guardare -> Piattaforme)
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("continue_watching_card_movie_101", useUnmergedTree = true)

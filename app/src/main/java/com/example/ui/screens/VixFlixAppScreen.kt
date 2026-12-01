@@ -376,20 +376,26 @@ fun VixFlixAppScreen(
     val tabContentEntryFocusRequester: FocusRequester? = when (selectedTab) {
         NavTab.SETTINGS -> settingsFirstControlFocusRequester
         NavTab.MY_LIST -> firstRowFocusRequester
-        NavTab.MOVIES -> when (catalogState) {
+        NavTab.MOVIES -> when (val currentCatalogState = catalogState) {
             is CatalogUiState.Error -> retryButtonFocusRequester
             is CatalogUiState.Success -> {
-                if (movieGenreState.selectedGenre != null) movieGenreBarFocusRequester else heroPlayFocusRequester
+                val hasHero = resolveHeroSliderItems(NavTab.MOVIES, currentCatalogState.feed).isNotEmpty()
+                if (movieGenreState.selectedGenre != null || !hasHero) {
+                    movieGenreBarFocusRequester
+                } else {
+                    heroPlayFocusRequester
+                }
             }
             is CatalogUiState.Loading -> null
         }
-        else -> when (catalogState) {
+        else -> when (val currentCatalogState = catalogState) {
             is CatalogUiState.Error -> retryButtonFocusRequester
             is CatalogUiState.Success -> {
-                if (selectedTab == NavTab.HOME && platformState.selectedProvider != null) {
-                    platformStripFocusRequester
-                } else {
-                    heroPlayFocusRequester
+                val hasHero = resolveHeroSliderItems(selectedTab, currentCatalogState.feed).isNotEmpty()
+                when {
+                    selectedTab == NavTab.HOME && platformState.selectedProvider != null -> platformStripFocusRequester
+                    hasHero -> heroPlayFocusRequester
+                    else -> firstRowFocusRequester
                 }
             }
             is CatalogUiState.Loading -> null
@@ -2109,6 +2115,31 @@ private data class CatalogRowSpec(
     val isTop10: Boolean = false
 )
 
+internal fun resolveHeroSliderItems(
+    selectedTab: NavTab,
+    feed: CatalogFeed
+): List<MediaItem> {
+    val raw = when (selectedTab) {
+        NavTab.SERIES -> {
+            (feed.trendingTv + feed.popularTv).ifEmpty {
+                listOfNotNull(feed.heroBanner.takeIf { it.isSeries })
+            }
+        }
+        NavTab.MOVIES -> {
+            (feed.trendingMovies + feed.popularMovies + feed.nowPlayingMovies).ifEmpty {
+                listOfNotNull(feed.heroBanner.takeIf { !it.isSeries })
+            }
+        }
+        NavTab.HOME -> listOf(feed.heroBanner) + feed.top10Today
+        else -> emptyList()
+    }
+    return raw
+        .filter { it.title.isNotBlank() }
+        .distinctBy { it.uniqueKey }
+        .take(10)
+}
+
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun CatalogFeedContent(
     feed: CatalogFeed,
@@ -2145,12 +2176,8 @@ internal fun CatalogFeedContent(
     val activeMovieGenre = if (selectedTab == NavTab.MOVIES) movieGenreState.selectedGenre else null
     val activePlatform = if (selectedTab == NavTab.HOME) platformState.selectedProvider else null
 
-    val heroItem = remember(selectedTab, feed) {
-        when (selectedTab) {
-            NavTab.SERIES -> feed.trendingTv.firstOrNull() ?: feed.popularTv.firstOrNull() ?: feed.heroBanner
-            NavTab.MOVIES -> feed.trendingMovies.firstOrNull() ?: feed.popularMovies.firstOrNull() ?: feed.heroBanner
-            else -> feed.heroBanner
-        }
+    val heroItems = remember(selectedTab, feed) {
+        resolveHeroSliderItems(selectedTab, feed)
     }
 
     val filteredContinueWatching = remember(selectedTab, continueWatching) {
@@ -2161,14 +2188,8 @@ internal fun CatalogFeedContent(
             else -> emptyList()
         }
     }
-    val watchlistIds = remember(watchlist) {
-        watchlist.asSequence().map { it.id }.toHashSet()
-    }
-    val progressByKey = remember(continueWatching) {
-        continueWatching.associateBy { it.id }
-    }
 
-    val showHero = activeMovieGenre == null && activePlatform == null
+    val showHero = activeMovieGenre == null && activePlatform == null && heroItems.isNotEmpty()
     val hasContinueWatching = filteredContinueWatching.isNotEmpty() && activeMovieGenre == null && activePlatform == null
     val continueWatchingFocusRequester = remember { FocusRequester() }
     val catalogListState = rememberLazyListState()
@@ -2180,9 +2201,9 @@ internal fun CatalogFeedContent(
     var savedHomeScrollBeforePlatform by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var savedHomeStripLazyIdxBeforePlatform by remember { mutableStateOf<Int?>(null) }
     var savedMoviesScrollBeforeGenre by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    val homeStripLazyIndex = remember(selectedTab, filteredContinueWatching.isNotEmpty()) {
+    val homeStripLazyIndex = remember(selectedTab, showHero, filteredContinueWatching.isNotEmpty()) {
         if (selectedTab == NavTab.HOME) {
-            1 + if (filteredContinueWatching.isNotEmpty()) 1 else 0
+            (if (showHero) 1 else 0) + if (filteredContinueWatching.isNotEmpty()) 1 else 0
         } else {
             0
         }
@@ -2716,25 +2737,21 @@ internal fun CatalogFeedContent(
             }
 
             if (showHero) {
-                item(key = "hero_${heroItem.uniqueKey}", contentType = "hero") {
-                    val isInWatchlist = heroItem.uniqueKey in watchlistIds
-                    val savedProgress = progressByKey[heroItem.uniqueKey]
+                item(key = "hero_slider_${selectedTab.name}", contentType = "hero") {
                     val prev = prevTargetFor("hero")
                     val next = nextTargetFor("hero")
                     NetflixHeroBanner(
-                        item = heroItem,
-                        isInWatchlist = isInWatchlist,
-                        savedProgress = savedProgress,
-                        onPlayClick = { onPlayItem(heroItem) },
-                        onToggleWatchlist = { onToggleWatchlist(heroItem) },
-                        onInfoClick = { onOpenDetails(heroItem) },
-                        playButtonFocusRequester = heroPlayFocusRequester,
+                        items = heroItems,
+                        onOpenDetails = onOpenDetails,
+                        sliderKey = "hero_${selectedTab.name}",
+                        entryFocusRequester = heroPlayFocusRequester,
                         navRailFocusRequester = navRailFocusRequester,
                         topBarFocusRequester = prev?.requester ?: topBarFocusRequester,
                         firstRowFocusRequester = next?.requester,
                         onUpKey = { if (prev != null) navigateToTarget(prev) else handleTopBoundaryUp() },
                         onDownKey = { if (next != null) navigateToTarget(next) else false },
                         onItemFocused = onRememberContentFocus,
+                        onItemLongClick = null,
                         isTvLayout = isTvLayout
                     )
                 }

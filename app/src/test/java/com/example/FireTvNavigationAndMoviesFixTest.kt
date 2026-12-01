@@ -142,7 +142,7 @@ class FireTvNavigationAndMoviesFixTest {
 
         composeRule.waitUntil(timeoutMillis = 6_000L) {
             shadowOf(Looper.getMainLooper()).idle()
-            composeRule.onAllNodesWithTag("hero_play_button", useUnmergedTree = true)
+            composeRule.onAllNodesWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.mainClock.advanceTimeBy(200L)
@@ -151,10 +151,10 @@ class FireTvNavigationAndMoviesFixTest {
         assertNavRailCollapsed("Stato iniziale su Home")
 
         // 1. Pressione BACK dalla Home: deve aprire SOLO il popup di uscita, MAI il menu laterale
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
             .requestFocus()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
 
         composeRule.waitUntil(timeoutMillis = 3_000L) {
@@ -197,13 +197,17 @@ class FireTvNavigationAndMoviesFixTest {
 
         assertEquals("BACK sul popup non deve chiudere l'app", 0, exitConfirmedCount)
         assertNavRailCollapsed("Dopo chiusura del popup con BACK")
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true).assertIsFocused()
 
-        // 4. Se il menu laterale è aperto manualmente (hero_play -> Left -> hero_watchlist -> Left -> rail), BACK chiude il menu SENZA aprire il popup
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        // 4. Se il menu laterale è aperto manualmente (card 1 -> Destra -> card 2 -> Sinistra -> card 1 -> Sinistra -> rail), BACK chiude il menu SENZA aprire il popup
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hero_slider_card_movie_102", useUnmergedTree = true)
+            .assertIsFocused()
             .performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hero_watchlist_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
             .assertIsFocused()
             .performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.mainClock.advanceTimeBy(220L)
@@ -222,7 +226,7 @@ class FireTvNavigationAndMoviesFixTest {
         )
 
         // 5. Un secondo BACK dalla Home pulita apre SOLO il popup e conferma ESCI con D-Pad Center
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -259,7 +263,7 @@ class FireTvNavigationAndMoviesFixTest {
 
         composeRule.waitUntil(timeoutMillis = 6_000L) {
             shadowOf(Looper.getMainLooper()).idle()
-            composeRule.onAllNodesWithTag("hero_play_button", useUnmergedTree = true)
+            composeRule.onAllNodesWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -306,7 +310,7 @@ class FireTvNavigationAndMoviesFixTest {
         composeRule.waitUntil(timeoutMillis = 4_000L) {
             shadowOf(Looper.getMainLooper()).idle()
             viewModel.movieGenreState.value.selectedGenre == null &&
-                composeRule.onAllNodesWithTag("hero_play_button", useUnmergedTree = true)
+                composeRule.onAllNodesWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.mainClock.advanceTimeBy(250L)
@@ -319,7 +323,7 @@ class FireTvNavigationAndMoviesFixTest {
             composeRule.onAllNodesWithTag("filtered_genre_movies_section", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty()
         )
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("genre_chip_all", useUnmergedTree = true).assertIsFocused()
         assertNavRailCollapsed("Dopo aver premuto 'Tutti i film' da Azione")
 
@@ -353,7 +357,7 @@ class FireTvNavigationAndMoviesFixTest {
         composeRule.waitUntil(timeoutMillis = 4_000L) {
             shadowOf(Looper.getMainLooper()).idle()
             viewModel.movieGenreState.value.selectedGenre == null &&
-                composeRule.onAllNodesWithTag("hero_play_button", useUnmergedTree = true)
+                composeRule.onAllNodesWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.mainClock.advanceTimeBy(250L)

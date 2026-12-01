@@ -489,7 +489,7 @@ class VixFlixFeaturesUpdateTest {
 
         composeRule.waitUntil(timeoutMillis = 6_000L) {
             shadowOf(Looper.getMainLooper()).idle()
-            composeRule.onAllNodesWithTag("hero_play_button", useUnmergedTree = true)
+            composeRule.onAllNodesWithTag("hero_slider_card_movie_202", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -497,7 +497,7 @@ class VixFlixFeaturesUpdateTest {
         viewModel.selectTab(NavTab.MOVIES)
         composeRule.waitForIdle()
         assertEquals(NavTab.MOVIES, viewModel.selectedTab.value)
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_202", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitForIdle()
         assertEquals(NavTab.HOME, viewModel.selectedTab.value)
@@ -507,7 +507,7 @@ class VixFlixFeaturesUpdateTest {
         )
 
         // 2. Sulla schermata principale (Home), premere BACK apre il popup "VUOI USCIRE DA VIXFLIX?" con focus iniziale su "ANNULLA"
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_202", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -538,7 +538,7 @@ class VixFlixFeaturesUpdateTest {
         assertEquals(0, exitConfirmedCount)
 
         // 4. Riapri il popup con BACK, spostati a destra su "ESCI" con D-Pad e conferma
-        composeRule.onNodeWithTag("hero_play_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("hero_slider_card_movie_202", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             shadowOf(Looper.getMainLooper()).idle()
