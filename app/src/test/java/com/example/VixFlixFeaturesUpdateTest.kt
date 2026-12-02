@@ -506,7 +506,7 @@ class VixFlixFeaturesUpdateTest {
                 .fetchSemanticsNodes().isEmpty()
         )
 
-        // 2. Sulla schermata principale (Home), premere BACK apre il popup "VUOI USCIRE DA VIXFLIX?" con focus iniziale su "ANNULLA"
+        // 2. Sulla schermata principale (Home), premere BACK apre il popup "VUOI USCIRE DA VIXFLIX?" con focus iniziale automatico su "ESCI"
         composeRule.onNodeWithTag("hero_slider_card_movie_202", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitUntil(timeoutMillis = 3_000L) {
@@ -516,10 +516,10 @@ class VixFlixFeaturesUpdateTest {
         }
 
         composeRule.onNodeWithText("VUOI USCIRE DA VIXFLIX?", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertIsFocused()
-        composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
+        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
             .assertIsDisplayed()
 
         // Verifica che la vecchia scritta "Premi ancora Indietro per uscire" non esista più
@@ -528,8 +528,13 @@ class VixFlixFeaturesUpdateTest {
                 .fetchSemanticsNodes().isEmpty()
         )
 
-        // 3. Selezionare "ANNULLA" chiude il popup e mantiene l'utente sulla schermata principale
-        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true).performClick()
+        // 3. Spostati manualmente a sinistra su "ANNULLA" con D-Pad e attivalo per chiudere il popup
+        composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
+            .performKeyInput { pressKey(Key.DirectionLeft) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
+            .assertIsFocused()
+            .performClick()
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             shadowOf(Looper.getMainLooper()).idle()
             composeRule.onAllNodesWithTag("vixflix_exit_confirmation_dialog", useUnmergedTree = true)
@@ -537,16 +542,14 @@ class VixFlixFeaturesUpdateTest {
         }
         assertEquals(0, exitConfirmedCount)
 
-        // 4. Riapri il popup con BACK, spostati a destra su "ESCI" con D-Pad e conferma
+        // 4. Riapri il popup con BACK: il focus viene riassegnato automaticamente a "ESCI" ed è subito attivabile
         composeRule.onNodeWithTag("hero_slider_card_movie_202", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             shadowOf(Looper.getMainLooper()).idle()
-            composeRule.onAllNodesWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
+            composeRule.onAllNodesWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
-            .performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
             .assertIsFocused()

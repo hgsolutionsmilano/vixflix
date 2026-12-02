@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -468,7 +469,7 @@ internal fun TvPosterQuickActionDialog(
 
 /**
  * Popup di conferma uscita dall'applicazione mostrato sulla schermata principale alla pressione di BACK.
- * Il focus iniziale è posizionato su "ANNULLA" per prevenire chiusure accidentali.
+ * Il focus iniziale è posizionato automaticamente su "ESCI" ad ogni apertura del popup.
  */
 @Composable
 internal fun VixFlixExitConfirmationDialog(
@@ -478,6 +479,8 @@ internal fun VixFlixExitConfirmationDialog(
     val cancelFocus = remember { FocusRequester() }
     val exitFocus = remember { FocusRequester() }
     var actionDispatched by remember { mutableStateOf(false) }
+    var initialExitFocusEstablished by remember { mutableStateOf(false) }
+    var userMovedFocusToCancel by remember { mutableStateOf(false) }
 
     val safeCancel: () -> Unit = {
         if (!actionDispatched) {
@@ -493,13 +496,15 @@ internal fun VixFlixExitConfirmationDialog(
     }
 
     LaunchedEffect(Unit) {
-        for (frame in 1..4) {
+        for (frame in 1..6) {
             withFrameNanos { }
-            if (cancelFocus.safeRequestFocus()) break
+            if (!actionDispatched && !userMovedFocusToCancel && exitFocus.safeRequestFocus()) {
+                break
+            }
         }
         delay(50L)
-        if (!actionDispatched) {
-            cancelFocus.safeRequestFocus()
+        if (!actionDispatched && !userMovedFocusToCancel) {
+            exitFocus.safeRequestFocus()
         }
     }
 
@@ -510,13 +515,33 @@ internal fun VixFlixExitConfirmationDialog(
             dismissOnClickOutside = true
         )
     ) {
+        LaunchedEffect(Unit) {
+            for (frame in 1..6) {
+                withFrameNanos { }
+                if (!actionDispatched && !userMovedFocusToCancel && exitFocus.safeRequestFocus()) {
+                    break
+                }
+            }
+            delay(50L)
+            if (!actionDispatched && !userMovedFocusToCancel) {
+                exitFocus.safeRequestFocus()
+            }
+        }
+
         DpadFocusScopeProvider(
             scope = DpadFocusScope.MODAL_QUICK_ACTION,
             onRecoverFocus = {
-                recoverFocusFromCandidates(
-                    "exit_dialog_cancel_button" to cancelFocus,
-                    "exit_dialog_confirm_button" to exitFocus
-                )
+                if (userMovedFocusToCancel) {
+                    recoverFocusFromCandidates(
+                        "exit_dialog_cancel_button" to cancelFocus,
+                        "exit_dialog_confirm_button" to exitFocus
+                    )
+                } else {
+                    recoverFocusFromCandidates(
+                        "exit_dialog_confirm_button" to exitFocus,
+                        "exit_dialog_cancel_button" to cancelFocus
+                    )
+                }
             }
         ) {
             Card(
@@ -534,6 +559,10 @@ internal fun VixFlixExitConfirmationDialog(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 24.dp, vertical = 26.dp)
+                        .focusProperties {
+                            @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                            enter = { if (userMovedFocusToCancel) cancelFocus else exitFocus }
+                        }
                         .focusGroup()
                 ) {
                     Text(
@@ -562,7 +591,10 @@ internal fun VixFlixExitConfirmationDialog(
                                 .onPreviewKeyEvent { keyEvent ->
                                     if (keyEvent.type == KeyEventType.KeyDown) {
                                         when (keyEvent.key) {
-                                            Key.DirectionRight -> exitFocus.safeRequestFocus()
+                                            Key.DirectionRight -> {
+                                                userMovedFocusToCancel = false
+                                                exitFocus.safeRequestFocus()
+                                            }
                                             Key.DirectionLeft, Key.DirectionUp, Key.DirectionDown -> true
                                             else -> false
                                         }
@@ -570,6 +602,15 @@ internal fun VixFlixExitConfirmationDialog(
                                 }
                                 .focusProperties {
                                     exitFocus.takeIfAttached()?.let { right = it }
+                                }
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused) {
+                                        if (initialExitFocusEstablished) {
+                                            userMovedFocusToCancel = true
+                                        } else {
+                                            exitFocus.safeRequestFocus()
+                                        }
+                                    }
                                 }
                                 .tvFocusableControl(
                                     shape = RoundedCornerShape(10.dp),
@@ -599,7 +640,11 @@ internal fun VixFlixExitConfirmationDialog(
                                 .onPreviewKeyEvent { keyEvent ->
                                     if (keyEvent.type == KeyEventType.KeyDown) {
                                         when (keyEvent.key) {
-                                            Key.DirectionLeft -> cancelFocus.safeRequestFocus()
+                                            Key.DirectionLeft -> {
+                                                initialExitFocusEstablished = true
+                                                userMovedFocusToCancel = true
+                                                cancelFocus.safeRequestFocus()
+                                            }
                                             Key.DirectionRight, Key.DirectionUp, Key.DirectionDown -> true
                                             else -> false
                                         }
@@ -607,6 +652,12 @@ internal fun VixFlixExitConfirmationDialog(
                                 }
                                 .focusProperties {
                                     cancelFocus.takeIfAttached()?.let { left = it }
+                                }
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused) {
+                                        initialExitFocusEstablished = true
+                                        userMovedFocusToCancel = false
+                                    }
                                 }
                                 .tvFocusableControl(
                                     shape = RoundedCornerShape(10.dp),

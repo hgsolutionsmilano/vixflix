@@ -166,10 +166,15 @@ class FireTvNavigationAndMoviesFixTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("vixflix_exit_confirmation_dialog", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true).assertIsFocused()
+        composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true).assertIsFocused()
         assertNavRailCollapsed("All'apertura del popup di uscita")
 
-        // 2. Priorità D-Pad nel popup: DirectionLeft su ANNULLA NON deve aprire o focalizzare il menu laterale
+        // 2. Spostamento manuale del focus a sinistra su ANNULLA e priorità D-Pad (ulteriore DirectionLeft NON apre il menu laterale)
+        composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
+            .performKeyInput { pressKey(Key.DirectionLeft) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true).assertIsFocused()
+
         composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.mainClock.advanceTimeBy(180L)
@@ -177,15 +182,8 @@ class FireTvNavigationAndMoviesFixTest {
         composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true).assertIsFocused()
         assertNavRailCollapsed("Dopo DirectionLeft sul popup di uscita")
 
-        // Spostamento a destra su ESCI e ritorno a sinistra su ANNULLA
+        // 3. Tasto BACK mentre il focus è su ANNULLA: chiude solo il popup senza aprire il menu laterale e senza uscire
         composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
-            .performKeyInput { pressKey(Key.DirectionRight) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true).assertIsFocused()
-        assertNavRailCollapsed("Con focus su ESCI nel popup")
-
-        // 3. Tasto BACK mentre il popup è aperto: chiude solo il popup senza aprire il menu laterale e senza uscire
-        composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -225,21 +223,18 @@ class FireTvNavigationAndMoviesFixTest {
                 .fetchSemanticsNodes().isEmpty()
         )
 
-        // 5. Un secondo BACK dalla Home pulita apre SOLO il popup e conferma ESCI con D-Pad Center
+        // 5. Riapertura del popup dalla Home con BACK: il focus torna automaticamente su ESCI ed è subito attivabile con OK/ENTER
         composeRule.onNodeWithTag("hero_slider_card_movie_101", useUnmergedTree = true)
             .performKeyInput { pressKey(Key.Back) }
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             shadowOf(Looper.getMainLooper()).idle()
-            composeRule.onAllNodesWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
+            composeRule.onAllNodesWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.mainClock.advanceTimeBy(180L)
         composeRule.waitForIdle()
         assertNavRailCollapsed("Alla seconda apertura del popup di uscita")
 
-        composeRule.onNodeWithTag("exit_dialog_cancel_button", useUnmergedTree = true)
-            .performKeyInput { pressKey(Key.DirectionRight) }
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag("exit_dialog_confirm_button", useUnmergedTree = true)
             .assertIsFocused()
             .performKeyInput { pressKey(Key.DirectionCenter) }
