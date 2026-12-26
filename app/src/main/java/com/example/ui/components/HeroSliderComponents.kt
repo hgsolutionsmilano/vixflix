@@ -208,19 +208,30 @@ fun NetflixHeroBanner(
             .testTag("hero_banner_card")
     ) {
         val isLargeWideScreen = isTvLayout && maxWidth >= 1300.dp
+        val isTabletLandscape = !isTvLayout && maxWidth >= 840.dp
         val heroHeight: Dp = when {
-            isLargeWideScreen -> 392.dp
-            isTvLayout -> 352.dp
+            isLargeWideScreen -> 416.dp
+            isTvLayout -> 356.dp
+            isTabletLandscape -> 408.dp
             else -> 432.dp
         }
         val cardWidth: Dp = when {
             isLargeWideScreen -> 240.dp
             isTvLayout -> 216.dp
+            isTabletLandscape -> 208.dp
             else -> 192.dp
         }
         val cardHeight: Dp = (cardWidth * 9f) / 16f
-        val rowStartPadding = if (isTvLayout) 32.dp else 20.dp
-        val rowEndPadding = if (isTvLayout) 36.dp else 20.dp
+        val rowStartPadding = when {
+            isTvLayout -> 32.dp
+            isTabletLandscape -> 28.dp
+            else -> 20.dp
+        }
+        val rowEndPadding = when {
+            isTvLayout -> 36.dp
+            isTabletLandscape -> 28.dp
+            else -> 20.dp
+        }
         val showMultiItemControls = safeItems.size > 1
 
         Box(
@@ -245,14 +256,14 @@ fun NetflixHeroBanner(
                     .testTag("hero_spotlight_backdrop")
             )
 
-            // 2. Sfumatura laterale sinistra discreta per leggibilità titoli senza oscurare la scena
+            // 2. Sfumatura laterale sinistra discreta per leggibilità titoli e sinossi senza oscurare la scena
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            0.0f to NetflixBlack.copy(alpha = 0.80f),
-                            0.42f to NetflixBlack.copy(alpha = 0.44f),
+                            0.0f to NetflixBlack.copy(alpha = 0.84f),
+                            0.44f to NetflixBlack.copy(alpha = 0.48f),
                             0.74f to NetflixBlack.copy(alpha = 0.12f),
                             1.0f to Color.Transparent
                         )
@@ -285,9 +296,15 @@ fun NetflixHeroBanner(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = rowStartPadding, end = rowEndPadding)
-                        .widthIn(max = if (isTvLayout) 740.dp else 560.dp)
+                        .widthIn(
+                            max = when {
+                                isTvLayout -> 740.dp
+                                isTabletLandscape -> 640.dp
+                                else -> 560.dp
+                            }
+                        )
                         .testTag("hero_spotlight_info"),
-                    verticalArrangement = Arrangement.spacedBy(if (isTvLayout) 5.dp else 6.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isTvLayout) 4.dp else 5.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -373,20 +390,37 @@ fun NetflixHeroBanner(
                         modifier = Modifier.testTag("hero_spotlight_title")
                     )
 
-                    val subtitleLine = remember(featuredGenres, featuredItem.overview) {
-                        when {
-                            featuredGenres.isNotEmpty() -> featuredGenres.joinToString("  •  ")
-                            featuredItem.overview.isNotBlank() -> featuredItem.overview
-                            else -> ""
-                        }
+                    val genresLine = remember(featuredGenres) {
+                        featuredGenres.joinToString("  •  ")
                     }
-                    if (subtitleLine.isNotBlank()) {
+                    if (genresLine.isNotBlank()) {
                         Text(
-                            text = subtitleLine,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NetflixLightGray.copy(alpha = 0.92f),
+                            text = genresLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = NetflixWhite.copy(alpha = 0.82f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("hero_spotlight_genres")
+                        )
+                    }
+                    val overviewText = remember(featuredItem.overview) {
+                        featuredItem.overview.trim()
+                    }
+                    if (overviewText.isNotBlank()) {
+                        Text(
+                            text = overviewText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    offset = Offset(0f, 1f),
+                                    blurRadius = 4f
+                                )
+                            ),
+                            color = NetflixLightGray.copy(alpha = 0.90f),
+                            maxLines = if (isLargeWideScreen || isTabletLandscape) 2 else 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("hero_spotlight_overview")
                         )
                     }
                 }

@@ -117,6 +117,7 @@ class VixSrcOkHttpInterceptor : Interceptor {
     companion object {
         private val KEY_URI_REGEX = Regex("""(#EXT-X-KEY:[^\r\n]*URI=)(["'])([^"']+)\2""")
         private val HLS_MEDIA_TYPE = "application/vnd.apple.mpegurl".toMediaType()
+        private const val MAX_MANIFEST_REWRITE_BYTES = 2L * 1024L * 1024L
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -163,25 +164,41 @@ class VixSrcOkHttpInterceptor : Interceptor {
             contentType.contains("mpegurl", ignoreCase = true)
 
         if (response.isSuccessful && isM3u8Candidate) {
-            val rawBody = response.body?.string().orEmpty()
+            val declaredLength = response.body?.contentLength() ?: -1L
+            if (declaredLength > MAX_MANIFEST_REWRITE_BYTES) {
+                return response
+            }
+            val peekedBody = runCatching {
+                response.peekBody(MAX_MANIFEST_REWRITE_BYTES)
+            }.getOrNull() ?: return response
+            val rawBody = peekedBody.string()
             val cleanedManifest = rawBody.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
             if (cleanedManifest.startsWith("#EXTM3U")) {
-                val fixedManifest = KEY_URI_REGEX.replace(cleanedManifest) { match ->
-                    val prefix = match.groupValues[1]
-                    val quote = match.groupValues[2]
-                    val rawKeyUri = match.groupValues[3].trim()
-                    val resolvedKeyUri = finalUrl.resolve(rawKeyUri)?.toString() ?: rawKeyUri
-                    "$prefix$quote$resolvedKeyUri$quote"
+                if (cleanedManifest.contains("#EXT-X-KEY", ignoreCase = true)) {
+                    val fixedManifest = KEY_URI_REGEX.replace(cleanedManifest) { match ->
+                        val prefix = match.groupValues[1]
+                        val quote = match.groupValues[2]
+                        val rawKeyUri = match.groupValues[3].trim()
+                        val resolvedKeyUri = finalUrl.resolve(rawKeyUri)?.toString() ?: rawKeyUri
+                        "$prefix$quote$resolvedKeyUri$quote"
+                    }
+                    if (fixedManifest != cleanedManifest) {
+                        response.body?.close()
+                        val newBody = fixedManifest.toResponseBody(HLS_MEDIA_TYPE)
+                        return response.newBuilder()
+                            .header("Content-Type", "application/vnd.apple.mpegurl")
+                            .removeHeader("Content-Length")
+                            .body(newBody)
+                            .build()
+                    }
                 }
-                val newBody = fixedManifest.toResponseBody(HLS_MEDIA_TYPE)
-                return response.newBuilder()
-                    .header("Content-Type", "application/vnd.apple.mpegurl")
-                    .body(newBody)
-                    .build()
-            } else {
-                val fallbackBody = rawBody.toResponseBody(response.body?.contentType())
-                return response.newBuilder().body(fallbackBody).build()
+                if (!contentType.contains("mpegurl", ignoreCase = true)) {
+                    return response.newBuilder()
+                        .header("Content-Type", "application/vnd.apple.mpegurl")
+                        .build()
+                }
             }
+            return response
         }
 
         return response
@@ -1072,7 +1089,7 @@ class VixSrcStreamResolver(
     private suspend fun executeFetchWithDiagnostics(
         request: Request,
         phase: VixSrcResolutionPhase,
-        maxAttempts: Int = 2
+        maxAttempts: Int = StreamingRetryPolicy.DEFAULT_RESOLVER_MAX_ATTEMPTS
     ): HttpFetchResult {
         var lastError: Throwable? = null
         for (attempt in 1..maxAttempts) {
@@ -1085,8 +1102,8 @@ class VixSrcStreamResolver(
                     val contentType = response.header("Content-Type")
                     val finalUrl = response.request.url.toString()
 
-                    // Retry solo su errori effettivamente transitori (429 / 5xx), non su 400/401/403/404 permanenti
-                    val isTransientHttp = statusCode == 429 || statusCode in 500..599
+                    // Retry solo su errori effettivamente transitori (408 / 429 / 5xx), mai su 400/401/403/404 permanenti
+                    val isTransientHttp = StreamingRetryPolicy.isTransientHttpStatus(statusCode)
                     if (isTransientHttp && attempt < maxAttempts) {
                         recordDiagnostic(
                             VixSrcDiagnosticEvent(
@@ -1102,8 +1119,12 @@ class VixSrcStreamResolver(
                                 errorDetail = "Tentativo $attempt/$maxAttempts: errore HTTP transitorio $statusCode"
                             )
                         )
-                        val retryAfterSec = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1L, 3L)
-                        delay(retryAfterSec?.times(1000L) ?: 300L)
+                        val delayMs = StreamingRetryPolicy.computeRetryDelayMs(
+                            attempt = attempt,
+                            retryAfterHeader = response.header("Retry-After"),
+                            jitterFraction = 0.1
+                        )
+                        delay(delayMs)
                         continue
                     }
 
@@ -1134,6 +1155,7 @@ class VixSrcStreamResolver(
             } catch (io: IOException) {
                 val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
                 val category = VixSrcDiagnostics.classifyThrowable(io)
+                val isRetryableIo = StreamingRetryPolicy.isRetryableIoException(io)
                 recordDiagnostic(
                     VixSrcDiagnosticEvent(
                         phase = phase,
@@ -1145,7 +1167,7 @@ class VixSrcStreamResolver(
                     )
                 )
                 lastError = io
-                if (attempt >= maxAttempts) {
+                if (!isRetryableIo || attempt >= maxAttempts) {
                     throw VixSrcException(
                         diagnostic = VixSrcDiagnosticEvent(
                             phase = phase,
@@ -1159,7 +1181,11 @@ class VixSrcStreamResolver(
                         cause = io
                     )
                 }
-                delay(300L)
+                val delayMs = StreamingRetryPolicy.computeRetryDelayMs(
+                    attempt = attempt,
+                    jitterFraction = 0.1
+                )
+                delay(delayMs)
             }
         }
         val fallbackErr = lastError ?: IOException("Connessione VixSrc non riuscita")

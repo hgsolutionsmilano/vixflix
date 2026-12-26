@@ -212,6 +212,11 @@ class HeroSliderNavigationTest {
         composeRule.onNodeWithTag("hero_slider_card_movie_100", useUnmergedTree = true).assertIsFocused()
         composeRule.onNodeWithTag("hero_spotlight_title", useUnmergedTree = true)
             .assertTextContains("Film 100")
+        composeRule.onNodeWithTag("hero_spotlight_genres", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("hero_spotlight_overview", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("Trama film 100")
 
         // Scorri a destra fino alla 4a card (che è una serie TV: tv_500, indice 3) verificando aggiornamento spotlight e scrolling
         val expectedKeys = listOf("movie_100", "tv_500", "movie_101", "movie_102", "tv_501", "movie_103")

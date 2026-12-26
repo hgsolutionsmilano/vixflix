@@ -7,6 +7,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -53,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,12 +98,13 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.VixFlixApplication
@@ -112,12 +118,17 @@ import com.example.data.local.VideoAspectMode
 import com.example.data.local.formatVideoResolutionLabel
 import com.example.data.local.isIntroActiveAtPosition
 import com.example.data.local.resolveCreditsTrigger
+import com.example.data.remote.PlaybackTelemetryTracker
 import com.example.data.remote.ResolvedStream
+import com.example.data.remote.StreamingRecoveryAction
+import com.example.data.remote.StreamingRecoveryController
+import com.example.data.remote.VixHlsLoadErrorHandlingPolicy
 import com.example.data.remote.VixSrcDiagnosticEvent
 import com.example.data.remote.VixSrcDiagnostics
 import com.example.data.remote.VixSrcErrorCategory
 import com.example.data.remote.VixSrcResolutionPhase
 import com.example.data.remote.VixSrcStreamResolver
+import com.example.data.remote.classifyPlaybackError
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import com.example.ui.PlaybackSession
@@ -132,7 +143,10 @@ import com.example.ui.theme.NetflixBlack
 import com.example.ui.theme.NetflixCardSurface
 import com.example.ui.theme.NetflixRed
 import com.example.ui.theme.NetflixWhite
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val LOW_RAM_MAX_BUFFER_BYTES = 32 * 1024 * 1024
 private const val LOW_RAM_BACK_BUFFER_MS = 8_000
@@ -169,8 +183,20 @@ internal fun StreamingBufferPreset.toExoLoadControl(
         )
         .setBackBuffer(effectiveBackBufferMs, true)
         .setTargetBufferBytes(effectiveTargetBytes)
-        .setPrioritizeTimeOverSizeThresholds(false)
+        // Su hardware standard privilegia la soglia temporale per evitare rebuffering su picchi 1080p/4K;
+        // su dispositivi low-RAM (Fire TV Stick entry-level) mantiene il cap rigido in byte contro OOM.
+        .setPrioritizeTimeOverSizeThresholds(!isLowRamDevice)
         .build()
+}
+
+private fun isNetworkConnected(context: Context): Boolean {
+    return runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val activeNetwork = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
 }
 
 @OptIn(UnstableApi::class)
@@ -298,7 +324,8 @@ fun VixPlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val isLowRamDevice = remember(context) { VixFlixApplication.isLowRamDevice(context) }
     val resolvedStream = session.resolvedStream
-    val episodeKey = "${session.mediaItem.uniqueKey}_s${session.seasonNumber ?: 0}_e${session.episodeNumber ?: 0}_t${session.sessionToken}"
+    val contentIdentityKey = "${session.mediaItem.uniqueKey}_s${session.seasonNumber ?: 0}_e${session.episodeNumber ?: 0}"
+    val episodeKey = "${contentIdentityKey}_t${session.sessionToken}"
 
     // Stato persistente unico lungo tutto il ciclo di vita di VixPlayerScreen (MAI ricreato con remember(episodeKey)):
     // elimina definitivamente qualsiasi closure orfana nei listener di ExoPlayer quando si cambia episodio.
@@ -371,7 +398,11 @@ fun VixPlayerScreen(
         mutableIntStateOf(advancedSettings.sanitizedCountdownSec)
     }
     var retryNonce by remember { mutableIntStateOf(0) }
-    var hasAutoRetriedCachedStream by remember { mutableStateOf(false) }
+    val recoveryController = remember { StreamingRecoveryController() }
+    var lastRecoveryContentKey by remember { mutableStateOf(contentIdentityKey) }
+    val telemetryTracker = remember { PlaybackTelemetryTracker() }
+    val playerScope = rememberCoroutineScope()
+    var pendingAutoRetryJob by remember { mutableStateOf<Job?>(null) }
     var scrobbleStartedForEpisode by remember { mutableStateOf(false) }
     var scrobblePausedSinceStart by remember { mutableStateOf(false) }
     var scrobbleStoppedForEpisode by remember { mutableStateOf(false) }
@@ -544,10 +575,18 @@ fun VixPlayerScreen(
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
-        val trackSelector = DefaultTrackSelector(context).apply {
+        val adaptiveSelectionFactory = AdaptiveTrackSelection.Factory(
+            8_000,   // minDurationForQualityIncreaseMs: evita oscillazioni rapide su Wi-Fi instabile
+            20_000,  // maxDurationForQualityDecreaseMs: riduce qualità più rapidamente prima dello stall
+            20_000,  // minDurationToRetainAfterDiscardMs
+            0.72f    // bandwidthFraction conservativo per prevenire rebuffering su TV/Fire TV
+        )
+        val trackSelector = DefaultTrackSelector(context, adaptiveSelectionFactory).apply {
             parameters = buildUponParameters()
                 .setViewportSizeToPhysicalDisplaySize(context, true)
                 .setForceHighestSupportedBitrate(false)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
         }
@@ -599,7 +638,12 @@ fun VixPlayerScreen(
         showComfortPanel = false
         showVixLinkPanel = false
         playerErrorMessage = session.errorMessage
-        hasAutoRetriedCachedStream = false
+        pendingAutoRetryJob?.cancel()
+        pendingAutoRetryJob = null
+        if (contentIdentityKey != lastRecoveryContentKey) {
+            lastRecoveryContentKey = contentIdentityKey
+            recoveryController.resetForNewSession()
+        }
         scrobbleStartedForEpisode = false
         scrobblePausedSinceStart = false
         scrobbleStoppedForEpisode = false
@@ -839,9 +883,14 @@ fun VixPlayerScreen(
             .setMimeType(MimeTypes.APPLICATION_M3U8)
             .build()
 
+        telemetryTracker.startSession(
+            sessionId = episodeKey,
+            streamUrl = stream.streamUrl,
+            protocol = "HLS"
+        )
         val hlsMediaSource = HlsMediaSource.Factory(okHttpDataSourceFactory)
             .setAllowChunklessPreparation(true)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(4))
+            .setLoadErrorHandlingPolicy(VixHlsLoadErrorHandlingPolicy())
             .createMediaSource(mediaItem)
 
         val externalSubtitleSources = stream.subtitles
@@ -905,10 +954,14 @@ fun VixPlayerScreen(
                     return
                 }
                 isBuffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_READY) {
+                if (playbackState == Player.STATE_BUFFERING) {
+                    telemetryTracker.onBufferingStarted()
+                } else if (playbackState == Player.STATE_READY) {
                     hasCompletedInitialStreamLaunch = true
                     playerErrorMessage = null
                     playbackEnded = false
+                    recoveryController.onPlaybackRecovered()
+                    telemetryTracker.onReady()
                     if (!latestIsRemoteScrubbing) {
                         isManualSeekInProgress = false
                     }
@@ -989,6 +1042,7 @@ fun VixPlayerScreen(
             override fun onRenderedFirstFrame() {
                 if (exoPlayer.currentMediaItem?.mediaId == latestEpisodeKey) {
                     hasCompletedInitialStreamLaunch = true
+                    telemetryTracker.onFirstFrameRendered()
                 }
             }
 
@@ -1027,25 +1081,77 @@ fun VixPlayerScreen(
                 val currentMediaId = exoPlayer.currentMediaItem?.mediaId
                 if (currentMediaId != null && currentMediaId != latestEpisodeKey) return
                 isManualSeekInProgress = false
-                if (latestResolvedStream?.fromCache == true && !hasAutoRetriedCachedStream && latestOnInvalidateAndRetryStream != null) {
-                    hasAutoRetriedCachedStream = true
-                    hasCompletedInitialStreamLaunch = false
-                    isBuffering = true
-                    playerErrorMessage = null
-                    latestOnInvalidateAndRetryStream?.invoke()
-                    return
-                }
-                isBuffering = false
-                isPlaying = false
-                playWhenReadyState = false
-                playerErrorMessage = formatVixSrcPlaybackError(
+                pendingAutoRetryJob?.cancel()
+                pendingAutoRetryJob = null
+
+                val classification = classifyPlaybackError(error)
+                val action = recoveryController.decide(
                     error = error,
-                    streamUrl = latestResolvedStream?.streamUrl
+                    fromCache = latestResolvedStream?.fromCache == true,
+                    canRenewUrl = latestOnInvalidateAndRetryStream != null,
+                    isNetworkConnected = isNetworkConnected(context)
                 )
+                telemetryTracker.onError(
+                    category = classification.category,
+                    playerState = exoPlayer.playbackState,
+                    action = action
+                )
+
+                when (action) {
+                    StreamingRecoveryAction.RenewStream -> {
+                        hasCompletedInitialStreamLaunch = false
+                        isBuffering = true
+                        playerErrorMessage = null
+                        latestOnInvalidateAndRetryStream?.invoke()
+                        return
+                    }
+                    is StreamingRecoveryAction.RetryPlayback -> {
+                        isBuffering = true
+                        playWhenReadyState = true
+                        playerErrorMessage = null
+                        val retryEpisodeKey = latestEpisodeKey
+                        pendingAutoRetryJob = playerScope.launch(Dispatchers.Main.immediate) {
+                            delay(action.delayMs)
+                            if (latestEpisodeKey == retryEpisodeKey && !isAppInBackground) {
+                                retryNonce++
+                            }
+                        }
+                        return
+                    }
+                    StreamingRecoveryAction.AwaitNetwork -> {
+                        isBuffering = false
+                        isPlaying = false
+                        playWhenReadyState = false
+                        playerErrorMessage = "Connessione internet assente. La riproduzione riprenderà automaticamente al ritorno della rete."
+                        return
+                    }
+                    StreamingRecoveryAction.ShowError -> {
+                        isBuffering = false
+                        isPlaying = false
+                        playWhenReadyState = false
+                        playerErrorMessage = formatVixSrcPlaybackError(
+                            error = error,
+                            streamUrl = latestResolvedStream?.streamUrl
+                        )
+                    }
+                }
+            }
+        }
+        val analyticsListener = object : AnalyticsListener {
+            override fun onRenderedFirstFrame(
+                eventTime: AnalyticsListener.EventTime,
+                output: Any,
+                renderTimeMs: Long
+            ) {
+                telemetryTracker.onFirstFrameRendered()
             }
         }
         exoPlayer.addListener(listener)
+        exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
+            pendingAutoRetryJob?.cancel()
+            pendingAutoRetryJob = null
+            telemetryTracker.onSessionEnded()
             val finalPos = currentPositionMsState.longValue.coerceAtLeast(exoPlayer.currentPosition)
             val finalDur = durationMsState.longValue
                 .coerceAtLeast(readVerifiedExoDurationMs(exoPlayer))
@@ -1058,8 +1164,52 @@ fun VixPlayerScreen(
                 scrobbleStoppedForEpisode = true
                 latestOnScrobbleStop(finalPos, finalDur, playbackEnded)
             }
+            exoPlayer.removeAnalyticsListener(analyticsListener)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
+        }
+    }
+
+    // Ripresa controllata senza polling quando la connettività di rete ritorna dopo un errore offline
+    DisposableEffect(context) {
+        val cm = runCatching {
+            context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        }.getOrNull()
+        if (cm == null) {
+            onDispose { }
+        } else {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    playerScope.launch(Dispatchers.Main.immediate) {
+                        if (recoveryController.consumeNetworkRecovery(isAppInBackground)) {
+                            telemetryTracker.onNetworkRecoveryTriggered()
+                            playerErrorMessage = null
+                            isBuffering = true
+                            playWhenReadyState = true
+                            if (latestOnInvalidateAndRetryStream != null &&
+                                latestResolvedStream?.fromCache == true
+                            ) {
+                                hasCompletedInitialStreamLaunch = false
+                                latestOnInvalidateAndRetryStream?.invoke()
+                            } else {
+                                retryNonce++
+                            }
+                        }
+                    }
+                }
+            }
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val registered = runCatching {
+                cm.registerNetworkCallback(request, callback)
+                true
+            }.getOrDefault(false)
+            onDispose {
+                if (registered) {
+                    runCatching { cm.unregisterNetworkCallback(callback) }
+                }
+            }
         }
     }
 
@@ -1598,14 +1748,17 @@ fun VixPlayerScreen(
                     errorMessage = currentError,
                     retryFocusRequester = retryFocusRequester,
                     onRetry = {
+                        pendingAutoRetryJob?.cancel()
+                        pendingAutoRetryJob = null
+                        recoveryController.resetForNewSession()
                         playerErrorMessage = null
                         hasCompletedInitialStreamLaunch = false
                         isBuffering = true
                         playWhenReadyState = true
-                        retryNonce++
                         if (onInvalidateAndRetryStream != null) {
                             onInvalidateAndRetryStream.invoke()
                         } else {
+                            retryNonce++
                             onToggleLanguage(streamLang)
                         }
                     },
